@@ -270,7 +270,8 @@ completely differently during an incident:
   1.1× load.
 
 That is the entire difference between a dependency that recovers and one that does not. gRPC
-supports this natively (`retryThrottling` with `maxTokens` and `tokenRatio`); Envoy has
+supports this natively (`retryThrottling` with `maxTokens` and `tokenRatio`, worked through in
+"Retry budgets in gRPC" below); Envoy has
 `retry_budget`; Finagle pioneered it. If your client library does not have it, implement it as a
 token bucket: each request adds one token, each retry consumes ten, retries are allowed only when
 tokens are available.
@@ -297,6 +298,169 @@ tokens are available.
 The row that gets violated most is HTTP 500. A great many client libraries retry all 5xx, which
 means that during an application-level bug — the exact time the service is least able to absorb
 load — traffic triples.
+
+### Retry budgets in gRPC: `retryThrottling`
+
+gRPC's budget lives in the service config, alongside the retry policy, and takes two numbers:
+
+- **`maxTokens`**: the size of the bucket, between 1 and 1,000. The bucket starts full.
+- **`tokenRatio`**: how many tokens each successful RPC puts back. It must be greater than 0 and
+  can have up to three decimal places.
+
+The algorithm, from the gRPC retry design (gRFC A6), is a token bucket kept **per channel**.
+Every method called through that channel shares it:
+
+```
+failed attempt with a retryable status code:  tokens = max(0, tokens - 1)
+successful RPC:                               tokens = min(maxTokens, tokens + tokenRatio)
+a retry (or hedge) may be sent only while:    tokens > maxTokens / 2
+```
+
+Three properties follow from that, and they are what make it a budget rather than a rate limiter:
+
+1. **Only retries and hedges are throttled.** The first attempt of every RPC is always sent.
+   Throttling can never push a caller's traffic below the load it would offer without retries.
+   It only removes the amplification on top.
+2. **Only failures that would have been retried count.** An `INVALID_ARGUMENT` or `NOT_FOUND` is
+   not in `retryableStatusCodes`. It neither drains the bucket nor triggers a retry, so Rule 3's
+   classification and the budget work together.
+3. **Retries stop at half the bucket, not at empty.** After an outage the bucket has to refill
+   past the midpoint before retries resume. A handful of lucky successes does not switch them
+   back on.
+
+**The configuration.** This is `checkout-api`'s client for `pricing`. It uses the 300 ms
+timeout from the deadline example, one retry, and only `UNAVAILABLE` as retryable:
+
+```json
+{
+  "methodConfig": [{
+    "name": [{ "service": "pricing.v1.PricingService" }],
+    "timeout": "0.3s",
+    "retryPolicy": {
+      "maxAttempts": 2,
+      "initialBackoff": "0.05s",
+      "maxBackoff": "0.2s",
+      "backoffMultiplier": 2,
+      "retryableStatusCodes": ["UNAVAILABLE"]
+    }
+  }],
+  "retryThrottling": {
+    "maxTokens": 10,
+    "tokenRatio": 0.1
+  }
+}
+```
+
+Three details in that config matter:
+
+- `maxAttempts` **includes the original attempt**, so 2 means at most one retry. gRPC caps the
+  value at 5.
+- `timeout` covers **the whole RPC, every attempt included**. Retries share the deadline rather
+  than extending it, which is the deadline discipline from earlier, enforced by the library.
+- gRPC's backoff already uses full jitter: attempt `n` waits
+  `random(0, min(initialBackoff × multiplier^(n-1), maxBackoff))`. The next section explains why
+  that matters.
+
+**Wiring it in, Go:**
+
+```go
+package pricingclient
+
+import (
+	_ "embed"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+)
+
+//go:embed pricing_service_config.json
+var serviceConfig string
+
+// New returns the single, process-wide channel to pricing. The retry budget lives on this
+// channel, so it must be created once and shared, never created per request.
+func New(target string, creds credentials.TransportCredentials) (*grpc.ClientConn, error) {
+	return grpc.NewClient(target,
+		grpc.WithTransportCredentials(creds),
+		grpc.WithDefaultServiceConfig(serviceConfig),
+	)
+}
+```
+
+Callers then make ordinary calls. The retry, the backoff and the throttling all happen inside the
+channel:
+
+```go
+// The child deadline is the earlier of parentCtx's deadline and now+300 ms, which is the
+// min(300 ms, remaining) rule from the deadline example.
+ctx, cancel := context.WithTimeout(parentCtx, 300*time.Millisecond)
+defer cancel()
+
+resp, err := pricingClient.GetPrice(ctx, req)
+// err is the final outcome after any retries the budget allowed. If the budget was exhausted,
+// it is the first attempt's UNAVAILABLE, returned immediately.
+```
+
+**Wiring it in, Java.** The default service config has to be a `Map` whose numbers are `Double`
+values. Parsing the JSON with Gson produces exactly that:
+
+```java
+@SuppressWarnings("unchecked")
+Map<String, ?> serviceConfig = new Gson().fromJson(serviceConfigJson, Map.class);
+
+ManagedChannel channel = ManagedChannelBuilder.forTarget(target)
+    .defaultServiceConfig(serviceConfig)
+    .enableRetry()
+    .build();
+```
+
+**What it does to Riverbend's numbers.** At 640 req/s, with `maxTokens = 10` and
+`tokenRatio = 0.1`:
+
+| Situation | Bucket behaviour | Load reaching `pricing` |
+|---|---|---|
+| Healthy, 1% `UNAVAILABLE` | Each second, 6.4 failures drain 6.4 tokens and 633.6 successes add 63.4. The bucket stays full, and every failure gets its retry | ~646 req/s (1.01×) |
+| Hard down, 100% `UNAVAILABLE` | Tokens go 10 → 9 → … → 5 within the first few failures, and retries stop. Nothing succeeds, so nothing refills | **640 req/s (1.0×)**, against 1,280 with a plain `maxAttempts: 2` |
+| Recovering | From 0 tokens, it takes 51 successes to pass 5 again, which is under 100 ms of healthy traffic | Retries resume automatically |
+
+The general rule: retries keep flowing while successes refill the bucket at least as fast as
+failures drain it.
+
+```
+(1 - f) × tokenRatio ≥ f   →   f ≤ tokenRatio / (1 + tokenRatio)
+```
+
+With `tokenRatio = 0.1`, that threshold is about **9%**. Below a 9% failure rate, retries behave
+like a normal count-based policy. Above it, the bucket sits at the threshold and retries
+effectively stop. So `tokenRatio` is, to a close approximation, the "10% of request volume" from
+Rule 2.
+
+**Tuning:**
+
+| Knob | Raise it | Lower it |
+|---|---|---|
+| `tokenRatio` | Tolerates a higher failure rate before retries stop, at the cost of more retry load | Stricter budget. Retries stop at a lower failure rate |
+| `maxTokens` | Absorbs longer bursts of failures before throttling. Takes longer to re-arm after an outage | Throttles sooner. A brief blip can switch retries off |
+
+`maxTokens: 10` suits low-volume channels. At thousands of RPC/s, any blip produces five failures
+within milliseconds. Raise it, to 100 for example, so that noise does not switch retries off.
+
+**Where it quietly does nothing.**
+
+- **A channel per request.** Each new channel starts with a full bucket, so the budget never
+  engages. Create one channel per target and share it, as the Go constructor above insists.
+  Channel pools, such as the one used for the load-balancing workaround in `R-11`, are fine: each
+  channel enforces the same ratio on its own share of traffic.
+- **No `retryPolicy` or `hedgingPolicy`.** `retryThrottling` only throttles gRPC's own retries and
+  hedges. A `for` loop around the stub in application code bypasses it completely. That loop is
+  also exactly the second retry layer that Rule 1 forbids.
+- **A resolver-supplied service config.** `WithDefaultServiceConfig` (and Java's
+  `defaultServiceConfig`) applies only when the name resolver does not supply a service config.
+  If it does, the resolver's config replaces the default as a whole, including its
+  `retryThrottling` block. Check what your resolver returns before trusting the default.
+- **You cannot see it.** Implementations do not export the token count. To alert on exhaustion,
+  which `R-08` asks for, use gRPC's OpenTelemetry metrics. `grpc.client.attempt.started` divided
+  by the call count from `grpc.client.call.duration` is your live amplification factor for that
+  channel. During an error spike, that ratio falls back to 1.0 when the budget is spent.
 
 ### Jitter is not optional
 
@@ -528,7 +692,8 @@ gets out.
 is exactly backwards. The worse it gets, the harder you push.
 
 **Prevent.** A token-bucket retry budget capped at 10% of request volume, per dependency, shared
-across all callers in a process. When the budget is exhausted, failures are returned immediately.
+across all callers in a process. In gRPC that is `retryThrottling` on a shared channel; see
+"Retry budgets in gRPC" above. When the budget is exhausted, failures are returned immediately.
 Alert on budget exhaustion — it is a precise signal that a dependency is in trouble and that you
 have stopped making it worse, which is exactly what you want to know.
 

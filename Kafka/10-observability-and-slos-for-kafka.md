@@ -15,8 +15,8 @@ first — it is short and it is the framework this doc applies.
 A Kafka deployment is two things wearing one name, and instrumenting it as one thing is why most
 Kafka dashboards are unhelpful.
 
-**The cluster is a resource.** It has finite disk, finite page cache, finite network, finite
-request-handler threads, and finite partition capacity. USE applies: utilisation (how much of the
+**The cluster is a resource.** It has *finite disk, finite page cache, finite network, finite
+request-handler threads, and finite partition capacity*. USE applies: utilisation (how much of the
 disk is used), saturation (how deep is the request queue), errors (failed produce requests).
 Nobody has a "Kafka SLO" in the sense of a request success rate, because the cluster is not what
 users interact with.
@@ -39,7 +39,7 @@ than an exporter, and it is where the incidents are.
 
 ---
 
-## The pipeline signal: end-to-end freshness
+## hThe pipeline signal: end-to-end freshness
 
 The one metric worth building before any other. In every consumer, after processing each record:
 
@@ -79,7 +79,7 @@ freshness is the primary signal, or carry a separate `produced_at` header.
 Pipelines need **two** SLIs, because they have two distinct failure modes and one metric cannot
 cover both.
 
-**SLI 1 — freshness.** *The proportion of order-lifecycle events written to `orders-db` within
+**SLI 1 — freshness.** *The proportion of order-lifecycle events written to* `orders-db` *within
 30 seconds of being produced.*
 
 Where 30 seconds comes from, rather than from a round number: `order-processor` feeds
@@ -106,7 +106,7 @@ Completeness has to be measured by comparison, not by instrumentation:
 
 ```
 SLO: 99.5% of events fresh within 30 s, measured over 30 days
-
+777777
 error budget:  0.5% × 43,200 minutes = 216 minutes = 3.6 hours per month
 ```
 
@@ -217,16 +217,16 @@ And the three that are specific enough to be worth adding once you have been bit
 Just as important, because each of these is an alert people add and then learn to ignore:
 
 - **Broker CPU.** Kafka is rarely CPU-bound, and when it is, the request-latency breakdown says
-  so more precisely.
+so more precisely.
 - **Absolute consumer lag thresholds.** Doc 06 (`L-01`, `L-02`) — the same number means different
-  things at different hours, and structurally-lagged consumers make the threshold meaningless.
-  Alert on freshness and on lag *derivative* instead.
+things at different hours, and structurally-lagged consumers make the threshold meaningless.
+Alert on freshness and on lag *derivative* instead.
 - **Broker heap usage.** A healthy Kafka broker's heap sawtooths constantly. Alert on garbage
-  collection pause time (`B-07`), which is the thing that actually causes harm.
+collection pause time (`B-07`), which is the thing that actually causes harm.
 - **Partition count.** It only matters relative to the `S-01` limits, and it changes slowly
-  enough to be a review item rather than an alert.
-- **`BytesInPerSec` thresholds.** Traffic going up is not an incident. Traffic going to *zero* is
-  (`L-03`), and that is a different alert.
+enough to be a review item rather than an alert.
+- `BytesInPerSec` **thresholds.** Traffic going up is not an incident. Traffic going to *zero* is
+(`L-03`), and that is a different alert.
 
 ---
 
@@ -263,25 +263,35 @@ Use `topk(10, ...)` on the main dashboard and keep the full breakdown behind a t
 ## What to take away
 
 1. **Kafka needs both USE and RED, applied to different things.** The cluster is a resource; the
+
    pipeline is a request-serving system whose request and response are separated in time.
 2. **Instrument the pipeline first.** Every broker metric can be green during a rebalance storm,
+
    a poison message, or a hanging transaction — and those are the incidents.
 3. **End-to-end freshness in seconds is the single best Kafka metric,** and it requires
+
    application code rather than an exporter. Build it anyway.
 4. **A pipeline needs two SLIs.** Freshness cannot see a dropped record, because a dropped record
+
    never produces an observation.
 5. **Derive the SLO threshold from a downstream deadline,** not from a round number, and check
+
    the budget against known events — two Riverbend flash sales consume half of a 99.5% monthly
-   budget, which is information worth having before you commit to the target.
+     budget, which is information worth having before you commit to the target.
 6. **The four-way produce-latency breakdown distinguishes five incidents** and belongs on every
+
    Kafka dashboard.
 7. **Broker disk read throughput is near zero when healthy,** which makes it one of the few Kafka
+
    alerts that needs no threshold tuning.
 8. **Add the log-cleaner metrics.** They are absent from nearly every dashboard and they catch the
+
    slowest and most expensive failure in the collection.
 9. **Do not alert on absolute consumer lag, broker CPU, or heap usage.** Alert on freshness, on
+
    lag derivative, and on garbage-collection pause time.
 10. **Twelve alerts cover the whole catalogue.** If you have forty Kafka alerts, most of them are
+
     training people to ignore the other twelve.
 
 Next: [11-case-studies.md](11-case-studies.md), where six of these failures happen for real.

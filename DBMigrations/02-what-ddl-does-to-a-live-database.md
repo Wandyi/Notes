@@ -8,6 +8,7 @@ Three questions decide everything:
 
 1. **What lock does the statement take, and what does that lock conflict with?**
 2. **Does the statement have to read or rewrite the table, or can the engine satisfy it by
+
    editing a catalogue?**
 3. **How long will it hold the lock, and what is already holding a conflicting one?**
 
@@ -33,10 +34,10 @@ buys. It is not about the data; it is about the *agreement on how to interpret t
 From that one idea, two consequences follow that you would otherwise have to memorise:
 
 - **Statements that only add information the old plans do not reference can be cheap.** Adding a
-  column does not change how existing columns are laid out, so old plans stay valid. This is
-  why `ADD COLUMN` is metadata-only on modern engines.
+column does not change how existing columns are laid out, so old plans stay valid. This is
+why `ADD COLUMN` is metadata-only on modern engines.
 - **Statements that change existing layout cannot be cheap.** Changing `bigint` to `numeric`
-  changes the bytes, so every row must be rewritten and every plan invalidated.
+changes the bytes, so every row must be rewritten and every plan invalidated.
 
 The lock is short in the first case and long in the second — but as doc 01's timeline showed,
 **a short lock can still cause a long outage**, because the problem is not how long you hold it
@@ -55,7 +56,7 @@ PostgreSQL has eight table-level lock modes. You need to be fluent in four of th
 | `SHARE UPDATE EXCLUSIVE` | `VACUUM`, `ANALYZE`, `CREATE INDEX CONCURRENTLY`, `VALIDATE CONSTRAINT` | Itself and above — **not** reads, **not** writes |
 | `ACCESS EXCLUSIVE` | Most `ALTER TABLE`, `DROP`, `TRUNCATE`, `REINDEX`, `VACUUM FULL` | Everything, including `SELECT` |
 
-**`SHARE UPDATE EXCLUSIVE` is the mode that makes online operations possible.** It allows
+`SHARE UPDATE EXCLUSIVE` **is the mode that makes online operations possible.** It allows
 concurrent reads and writes and only excludes other maintenance operations. Every PostgreSQL
 migration technique in this collection is, underneath, an effort to get an operation done under
 `SHARE UPDATE EXCLUSIVE` instead of `ACCESS EXCLUSIVE`.
@@ -92,7 +93,7 @@ This is the table to bookmark. "Metadata-only" means milliseconds regardless of 
 
 Two rows deserve comment.
 
-**`ADD COLUMN ... DEFAULT` changed in PostgreSQL 11** and this is the most consequential
+`ADD COLUMN ... DEFAULT` **changed in PostgreSQL 11** and this is the most consequential
 version difference in the table. Before 11, adding a column with a default rewrote the entire
 table. From 11 onward, PostgreSQL stores the default in the catalogue as `attmissingval` and
 synthesises it when reading a row that is physically too short. So the same statement is 50
@@ -101,7 +102,7 @@ guide written before 2018, it will tell you never to add a column with a default
 advice is now wrong — except for volatile defaults, where each row needs a different value and
 the rewrite is unavoidable.
 
-**`CREATE INDEX` without `CONCURRENTLY` takes `SHARE`, not `ACCESS EXCLUSIVE`.** Reads
+`CREATE INDEX` **without** `CONCURRENTLY` **takes** `SHARE`**, not** `ACCESS EXCLUSIVE`**.** Reads
 continue; writes block. On a read-heavy table during a quiet period this is sometimes the right
 choice, because it finishes in 14 minutes rather than 41 and cannot leave an invalid index
 behind. Knowing that distinction is worth more than reflexively appending `CONCURRENTLY`.
@@ -166,7 +167,7 @@ no longer want during an incident.
 SELECT pg_cancel_backend(<the ALTER's pid>);
 ```
 
-⚠️ **Use `pg_cancel_backend`, not `pg_terminate_backend`, on the DDL.** Cancel asks the backend
+⚠️ **Use** `pg_cancel_backend`**, not** `pg_terminate_backend`**, on the DDL.** Cancel asks the backend
 to abort the current statement; terminate kills the whole connection. For a DDL statement in
 its own transaction the effect is similar, but if the DDL is one statement inside a larger
 migration transaction, terminating the connection aborts the transaction in a way your
@@ -270,16 +271,16 @@ times smaller, so 70 minutes becomes 3 seconds and nobody noticed.
 The statements that surprise people, in rough order of frequency:
 
 - **Narrowing a type.** `varchar(100)` → `varchar(50)`, `bigint` → `int`, `numeric(14,2)` →
-  `numeric(10,2)`. Widening is free, narrowing is a rewrite, and the asymmetry is easy to
-  forget.
-- **`ADD COLUMN` with a volatile default.** `DEFAULT gen_random_uuid()`, `DEFAULT now()`,
-  `DEFAULT nextval(...)`. Each row needs a distinct value, so the catalogue trick cannot apply.
-  Note that `DEFAULT now()` is subtle: `now()` is stable within a transaction but PostgreSQL
-  classifies it as stable, not immutable, and only immutable-enough defaults get the fast path.
+`numeric(10,2)`. Widening is free, narrowing is a rewrite, and the asymmetry is easy to
+forget.
+- `ADD COLUMN` **with a volatile default.** `DEFAULT gen_random_uuid()`, `DEFAULT now()`,
+`DEFAULT nextval(...)`. Each row needs a distinct value, so the catalogue trick cannot apply.
+Note that `DEFAULT now()` is subtle: `now()` is stable within a transaction but PostgreSQL
+classifies it as stable, not immutable, and only immutable-enough defaults get the fast path.
 - **Changing a column's collation**, which invalidates every index on it.
-- **`ALTER TABLE ... SET LOGGED` / `SET UNLOGGED`.**
-- **Adding a column to a table with a `TOAST`-eligible change in row layout**, when the new
-  column moves an existing column past the point where the row no longer fits.
+- `ALTER TABLE ... SET LOGGED` **/** `SET UNLOGGED`**.**
+- **Adding a column to a table with a** `TOAST`**-eligible change in row layout**, when the new
+column moves an existing column past the point where the row no longer fits.
 
 **Confirm it before you run it.** Take a production-sized copy and run the statement inside a
 transaction you never commit, timing it:
@@ -307,11 +308,13 @@ so the cancel is fast, and the wasted work is disk I/O and time, not consistency
 **Prevent.** Two mechanisms, both cheap:
 
 1. **Migration linting in CI** (doc 04's `T-09`). Tools such as `squawk` and `eugene` for
+
    PostgreSQL flag rewriting statements at review time.
 2. **A size gate.** Refuse to run any rewriting statement against a table over some threshold —
+
    say 1 GB — without an explicit override in the migration file. Riverbend's gate is a comment
-   header the tooling parses:
-   `-- migration:allow-rewrite reason="one-off, table is 40 MB" approved-by="…"`.
+    header the tooling parses:
+    `-- migration:allow-rewrite reason="one-off, table is 40 MB" approved-by="…"`.
 
 ### L-04 · The rewrite that runs out of disk
 
@@ -342,13 +345,13 @@ SELECT pg_size_pretty(pg_total_relation_size('orders')) AS table_total,
 Compare `table_total × 2 + heap_only` against free space on the data volume.
 
 **Recover.** If the failure has already filled the volume and the database has stopped
-accepting writes, the fastest safe recovery is to delete WAL archives that have already been
+accepting writes, the fastest safe recovery is to ***delete WAL archives*** that have already been
 shipped (never unarchived WAL), or to extend the volume — which on EBS is an online operation
-that takes minutes and is almost always the right answer. ⚠️ **Never delete files from
-`pg_wal/` directly.** Removing an unarchived WAL segment makes the cluster unrecoverable.
+that takes minutes and is almost always the right answer. ⚠️ **Never delete files from**
+`pg_wal/` **directly.** ++Removing an unarchived WAL segment makes the cluster unrecoverable.++
 
 **Prevent.** Use `pg_repack` (doc 03's `O-04`) rather than `VACUUM FULL`, which needs the same
-2× but does not hold the lock; and keep a standing alert at 70% volume utilisation rather than
+2× but **does not hold the lock**; and keep a standing alert at 70% volume utilisation rather than
 85%, because 70% is the level at which a rewrite of your largest table still fits.
 
 ### L-05 · `CREATE INDEX CONCURRENTLY` leaves an invalid index
@@ -414,10 +417,10 @@ already exists," and in some tooling that failure is swallowed and reported as s
 **Prevent.**
 
 - Make the migration tool treat CIC as its own step, with a pre-check for an existing invalid
-  index of that name and an automatic `DROP INDEX CONCURRENTLY` before retrying.
+index of that name and an automatic `DROP INDEX CONCURRENTLY` before retrying.
 - Run CIC from a session that will not be evicted — a Kubernetes Job with
-  `restartPolicy: Never` and a generous `activeDeadlineSeconds`, not an init container on a pod
-  that a node drain can move.
+`restartPolicy: Never` and a generous `activeDeadlineSeconds`, not an init container on a pod
+that a node drain can move.
 - Kill long-running transactions before starting, with the same query as `L-02`.
 
 ### L-06 · Index bloat makes the next migration slower than the last
@@ -524,7 +527,7 @@ until the transaction commits. A DDL statement needs an exclusive MDL, so it wai
 open transaction on that table, and every new statement queues behind it. Same transitive jam
 as PostgreSQL.
 
-The MySQL-specific trap is the timeout. **`lock_wait_timeout` defaults to 31,536,000 seconds —
+The MySQL-specific trap is the timeout. `lock_wait_timeout` **defaults to 31,536,000 seconds —
 one year.** So where PostgreSQL's default `lock_timeout` of `0` means "wait forever" and you
 notice immediately, MySQL's default means "wait forever" *and* the metric that would tell you
 looks like a normal configured timeout. Set it:
@@ -555,8 +558,7 @@ not in `my.cnf` (a global five-second value will break legitimate long DDL).
 ### L-10 · MySQL: `ALGORITHM=INPLACE` is not `ALGORITHM=INSTANT`
 
 **What you see.** A migration documented as "online" runs for three hours, and at the end fails
-with `Error 1799: Creating index 'idx_x' required more than 'innodb_online_alter_log_max_size'
-bytes of modification log. Please try again.`
+with `Error 1799: Creating index 'idx_x' required more than 'innodb_online_alter_log_max_size' bytes of modification log. Please try again.`
 
 **Mechanism.** MySQL 8.0 has three algorithms and the names mislead:
 
@@ -687,11 +689,11 @@ step whose cost is entirely a function of *when* you pay it.
 **Two more Oracle specifics worth knowing:**
 
 - `ALTER TABLE ... ADD (col DEFAULT 'X' NOT NULL)` has been metadata-only since 11g, and was
-  extended to nullable columns with defaults in 12c. Oracle got there before PostgreSQL did.
+extended to nullable columns with defaults in 12c. Oracle got there before PostgreSQL did.
 - Dropping a column is expensive (`DROP COLUMN` rewrites), so the idiom is
-  `ALTER TABLE t SET UNUSED COLUMN c` — instant, metadata-only, makes the column invisible —
-  followed by `ALTER TABLE t DROP UNUSED COLUMNS` in a maintenance window when you have time.
-  This is Oracle's native expand/contract and it is genuinely good.
+`ALTER TABLE t SET UNUSED COLUMN c` — instant, metadata-only, makes the column invisible —
+followed by `ALTER TABLE t DROP UNUSED COLUMNS` in a maintenance window when you have time.
+This is Oracle's native expand/contract and it is genuinely good.
 
 ### L-14 · DDL on a partitioned table touches every partition
 
@@ -708,14 +710,16 @@ partitions is 88 seconds.
 **Prevent.** Two things:
 
 1. **Keep the partition count down.** Daily partitions with two years of retention is 730;
+
    monthly partitions with the same retention is 24. Partition count is a migration cost as
-   well as a planning cost, and most teams choose granularity on query patterns alone.
-2. **Use `ATTACH PARTITION` carefully.** Since PostgreSQL 12, `ATTACH PARTITION` takes
+    well as a planning cost, and most teams choose granularity on query patterns alone.
+2. **Use** `ATTACH PARTITION` **carefully.** Since PostgreSQL 12, `ATTACH PARTITION` takes
+
    `SHARE UPDATE EXCLUSIVE` on the parent rather than `ACCESS EXCLUSIVE`, so adding tomorrow's
-   partition is non-blocking — but only if the partition already has a validated `CHECK`
-   constraint matching its partition bounds. Without it, PostgreSQL scans the new partition
-   while holding the lock. Create the child with the constraint, validate it, then attach.
-   Since PostgreSQL 14, `DETACH PARTITION CONCURRENTLY` gives you the same on the way out.
+    partition is non-blocking — but only if the partition already has a validated `CHECK`
+    constraint matching its partition bounds. Without it, PostgreSQL scans the new partition
+    while holding the lock. Create the child with the constraint, validate it, then attach.
+    Since PostgreSQL 14, `DETACH PARTITION CONCURRENTLY` gives you the same on the way out.
 
 ---
 
@@ -747,40 +751,55 @@ migration succeed. Check for blockers *before* you start, not after thirty faile
 ## What to take away
 
 1. **The lock protects the agreement about how to interpret bytes**, not the bytes. That is why
+
    adding information is cheap and changing layout is not.
-2. **`SHARE UPDATE EXCLUSIVE` is the mode that makes online work possible** in PostgreSQL. Every
+2. `SHARE UPDATE EXCLUSIVE` **is the mode that makes online work possible** in PostgreSQL. Every
+
    technique in this collection is an attempt to get an operation into that mode.
 3. **A pending exclusive lock blocks everything behind it**, including statements that are
+
    mutually compatible. This transitivity is why a 3-millisecond statement causes a 70-second
-   outage.
+    outage.
 4. **`SET lock_timeout` plus a jittered retry loop is the single highest-value change you can
+
    make to migration tooling.** It converts an outage into a clean failure.
 5. **During an incident, cancel the DDL first, not the blocker** — and use `pg_cancel_backend`
+
    rather than `pg_terminate_backend` on a migration session.
-6. **`idle in transaction` is the most common reason a well-written migration cannot run.** Set
+6. `idle in transaction` **is the most common reason a well-written migration cannot run.** Set
+
    `idle_in_transaction_session_timeout`, and fix the application that causes it.
 7. **Widening a type is free; narrowing is a rewrite.** The asymmetry catches people every time.
-8. **`ADD COLUMN ... DEFAULT` became metadata-only in PostgreSQL 11**, so guidance written
+8. `ADD COLUMN ... DEFAULT` **became metadata-only in PostgreSQL 11**, so guidance written
+
    before 2018 is now wrong — except for volatile defaults.
 9. **`CREATE INDEX CONCURRENTLY` is five transactions and waits on transactions anywhere in the
+
    database.** It can hang without appearing blocked, and it leaves an invalid index that costs
-   write time and returns nothing.
-10. **Build unique indexes concurrently and attach them with `ADD CONSTRAINT ... USING INDEX`.**
+    write time and returns nothing.
+10. **Build unique indexes concurrently and attach them with** `ADD CONSTRAINT ... USING INDEX`**.**
+
     Never add a unique constraint directly, and find the duplicates weeks in advance, because
-    resolving them is a business decision, not an engineering one.
-11. **MySQL's `lock_wait_timeout` defaults to one year.** Set it to five seconds in the
+      resolving them is a business decision, not an engineering one.
+11. **MySQL's** `lock_wait_timeout` **defaults to one year.** Set it to five seconds in the
+
     migration session.
-12. **MySQL `INPLACE` is a rebuild, not an instant operation**, and it can fail at the very end
+12. **MySQL** `INPLACE` **is a rebuild, not an instant operation**, and it can fail at the very end
+
     when `innodb_online_alter_log_max_size` overflows. State `ALGORITHM=INSTANT` explicitly so
-    the engine rejects rather than silently downgrades.
+      the engine rejects rather than silently downgrades.
 13. **MySQL DDL is not transactional across statements**, so put one statement per migration
+
     file or accept states no version number describes.
 14. **SQL Server escalates to a table lock at ~5,000 locks**, which silently defeats chunking
+
     above that size; and online index rebuild is Enterprise Edition only, so licensing
-    determines your migration strategy.
+      determines your migration strategy.
 15. **Oracle DDL invalidates dependent packages**, and letting production recompile them is
+
     worse than the DDL. Recompile explicitly inside the window.
 16. **DDL on a partitioned parent touches every partition**, so partition count is a migration
+
     cost, not just a query-planning one.
 
 Next: [03-online-schema-change-tools.md](03-online-schema-change-tools.md), which covers what

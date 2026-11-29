@@ -46,6 +46,54 @@ That 2.6× amplification over the row itself is the number to remember. It expla
 backfills are bounded by things that consume WAL — replication, archiving, CDC — far more often
 than by CPU.
 
+#### What if the WAL you have configured is smaller than 625 GB?
+
+The instinct is that a smaller WAL configuration will cap the statement and fail it safely at
+the limit. It does not, and the reason matters.
+
+**`max_wal_size` is a soft target, not a cap.** It triggers checkpoints; it does not limit how
+much WAL a statement may write. A 625 GB `UPDATE` against `max_wal_size = 4GB` does not fail at
+4 GB — it writes all 625 GB anyway, while forcing checkpoints constantly, each one a storm of
+dirty-page flushes competing for I/O with the very backfill that caused them.
+
+**The hard wall is free space on the `pg_wal` volume** (and the archive destination). WAL is
+reclaimed only when a segment is past the last checkpoint's redo point, archived if archiving
+is on, and no longer needed by any replication slot. The single-statement form breaks this
+because **625 GB in one transaction is indivisible** — it commits all at once or not at all — so
+two things pile the WAL up with no way to drain it mid-statement:
+
+1. **WAL generated faster than it recycles.** At 90 MB/s sustained, if archiving or the
+   checkpointer cannot keep pace, segments accumulate; if archiving is failing, nothing is
+   recycled at all and `pg_wal` climbs monotonically toward 625 GB.
+2. **A lagging replication slot pins WAL, and nothing can free it.** This is the one that bites
+   Riverbend. Debezium's logical slot holds `restart_lsn` at its consumer's confirmed position.
+   When the consumer falls behind — which `B-01` already establishes it does at 18,090 events/s
+   — the slot's position stops advancing and PostgreSQL is *forbidden* from recycling any WAL
+   past it. The 625 GB accumulates on disk with no mechanism to drain.
+
+**When the volume fills, this is not a graceful rollback — it is a crash.** A database that
+cannot write WAL cannot commit, so you get `PANIC: could not write to file "pg_wal/...": No
+space left on device` and the server goes down. On restart it must do crash recovery, and if
+the disk is still full it cannot even do that cleanly until you free space — safely, without
+deleting a segment a slot or the archive still needs, which is one of the nastier PostgreSQL
+incidents.
+
+So a WAL configuration below 625 GB does not bound the backfill; it only changes which resource
+gives out first:
+
+| What is smallest | Failure |
+|---|---|
+| `max_wal_size` | No hard failure — checkpoint thrashing and extra I/O only |
+| `pg_wal` disk, archiving healthy | Possibly survivable if recycling keeps pace; risky |
+| `pg_wal` disk + lagging/stuck replication slot | **WAL cannot recycle → disk fills → `PANIC` → outage** |
+
+The conclusion is not "size the WAL volume for 625 GB." It is that you must never generate
+625 GB of WAL in one indivisible unit. Chunking fixes this directly: each 5,000-row chunk
+writes ~6 MB of WAL, commits, and makes those segments recyclable immediately — and between
+chunks the checkpointer, the archiver, and the replication slot's consumer all get a chance to
+drain, so at no instant is more than a chunk's worth of WAL un-recyclable. A few GB of `pg_wal`
+is enough to move 625 GB through it.
+
 ### Cost 2: dead tuples, and a table that doubles
 
 Every updated row leaves its old version behind as a dead tuple until vacuum reclaims it. Mid
@@ -64,26 +112,26 @@ At a sustained 90 MB/s of WAL throughput, 625 GB takes 625,000 ÷ 90 = **6,944 s
 1.9 hours**. For all of that time:
 
 - **Every row it has touched is locked.** Concurrent updates to those orders block. At 764
-  row-writes/second, that is roughly 5.3 million blocked writes — in practice, a complete
-  outage of order updates for two hours.
+row-writes/second, that is roughly 5.3 million blocked writes — in practice, a complete
+outage of order updates for two hours.
 - **It holds one snapshot**, which pins the oldest transaction ID the database may consider
-  dead. Vacuum cannot clean up *any* table in the database past that point. This is `B-07` and
-  it is how a backfill on `orders` causes bloat on `customers`.
+dead. Vacuum cannot clean up *any* table in the database past that point. This is `B-07` and
+it is how a backfill on `orders` causes bloat on `customers`.
 
 ### Cost 4: the rollback, which differs enormously by engine
 
 Suppose it fails at 95% — a disk alert, an operator cancelling it, a failover.
 
 - **PostgreSQL**: the rollback is nearly instantaneous. MVCC means aborting marks the
-  transaction dead and the new row versions simply become the dead ones. You lose the work and
-  keep 240 GB of bloat and 625 GB of already-written WAL.
+transaction dead and the new row versions simply become the dead ones. You lose the work and
+keep 240 GB of bloat and 625 GB of already-written WAL.
 - **MySQL/InnoDB**: the rollback **replays the undo log**, row by row, and it typically takes
-  **longer than the original operation**. A 1.9-hour update that fails at 95% can take 2–3
-  hours to roll back, during which the table is degraded and you cannot cancel the rollback.
-  This is the single most important operational difference between the two engines for
-  backfills, and it is why MySQL shops chunk more aggressively than PostgreSQL shops.
+**longer than the original operation**. A 1.9-hour update that fails at 95% can take 2–3
+hours to roll back, during which the table is degraded and you cannot cancel the rollback.
+This is the single most important operational difference between the two engines for
+backfills, and it is why MySQL shops chunk more aggressively than PostgreSQL shops.
 - **Oracle**: similar to MySQL — undo-based rollback, and you may also exhaust the undo
-  tablespace mid-statement and get `ORA-30036`, which fails the statement and then rolls back.
+tablespace mid-statement and get `ORA-30036`, which fails the statement and then rolls back.
 
 **The conclusion is not "chunk it."** It is: every one of these four costs is a function of
 transaction size, and chunking is the one lever that reduces all four at once.
@@ -139,13 +187,13 @@ UPDATE orders
 This one clause does two jobs:
 
 - **Idempotency.** Re-running a chunk is a no-op, so a crash between "chunk applied" and
-  "cursor advanced" costs nothing.
+"cursor advanced" costs nothing.
 - **It stops the backfill fighting the dual write.** This is `B-10` and it is the most
-  consequential line in the whole job. During the backfill, live writes are setting `amount`
-  and `currency` correctly for new and updated orders — including, in Riverbend's case, the
-  first Canadian orders, where `currency = 'CAD'`. Without `AND amount IS NULL`, a chunk that
-  reaches one of those rows overwrites `'CAD'` with `'USD'` derived from `amount_cents`. The
-  backfill silently destroys correct data, and it does so for exactly the rows that matter most.
+consequential line in the whole job. During the backfill, live writes are setting `amount`
+and `currency` correctly for new and updated orders — including, in Riverbend's case, the
+first Canadian orders, where `currency = 'CAD'`. Without `AND amount IS NULL`, a chunk that
+reaches one of those rows overwrites `'CAD'` with `'USD'` derived from `amount_cents`. The
+backfill silently destroys correct data, and it does so for exactly the rows that matter most.
 
 ### Version 3: a cursor, so it can resume
 
@@ -256,11 +304,14 @@ and in bytes: 521M × 1.1 KB = **573 GB** into a topic whose 72-hour retention w
 Three things break, in this order:
 
 1. **Consumers fall behind.** The search indexer and the lakehouse writer are provisioned for
+
    228 events/s with headroom to about 1,200. At 18,090 they lag immediately.
 2. **Retention expires under the lagging consumers.** The topic rolls segments to stay inside
+
    its size bound, and a consumer that is 9 hours behind has its offset deleted. That is
-   **permanent data loss in the downstream systems**, not a delay.
+    **permanent data loss in the downstream systems**, not a delay.
 3. **The fraud pipeline sees 521 million "order changed" events** and scores them, because it
+
    cannot tell a backfill from a real change.
 
 So the constraint is a Kafka topic in a different system, owned by a different team, and it is
@@ -297,7 +348,7 @@ exercise all of them at once, and the slowest one sets your rate.**
 
 ### The other two systems, for contrast
 
-**Ironvale's `txn_log`** — self-managed PostgreSQL 15, 2.4 billion rows, with streaming
+**Ironvale's** `txn_log` — self-managed PostgreSQL 15, 2.4 billion rows, with streaming
 replicas. Here replica lag *is* the signal:
 
 - Measured single-process WAL apply ceiling on the standby: **45 MB/s**.
@@ -350,11 +401,11 @@ one. Everything attached to writes fires:
 
 - `AFTER UPDATE` triggers writing audit rows.
 - An `updated_at` trigger, which is the one with the longest reach — **every downstream
-  incremental sync keyed on `updated_at` now thinks the whole table changed.**
+incremental sync keyed on** `updated_at` **now thinks the whole table changed.**
 - Materialised view refresh queues.
 - Cache invalidation messages.
 - Outbox rows, which at Riverbend means the backfill writes into the same outbox the
-  application uses, and the outbox publisher becomes the bottleneck.
+application uses, and the outbox publisher becomes the bottleneck.
 
 **Confirm it.** Before starting, list them:
 
@@ -366,15 +417,15 @@ WHERE tgrelid = 'orders'::regclass AND NOT tgisinternal;
 **Prevent.** Decide per trigger, deliberately:
 
 - **Audit triggers**: usually disable for the backfill, with an explicit record that you did.
-  `ALTER TABLE orders DISABLE TRIGGER audit_orders;` takes `ACCESS EXCLUSIVE` briefly, so it
-  needs the `lock_timeout` treatment, and ⚠️ **it disables the trigger for live writes too**,
-  not just yours. If live writes must stay audited, use a session-scoped guard inside the
-  trigger instead: `IF current_setting('app.backfill', true) = 'on' THEN RETURN NEW; END IF;`
-- **`updated_at`**: do **not** bump it. Set it explicitly to its existing value in the
-  `UPDATE`, or guard the trigger as above. Otherwise you have scheduled a full re-sync of every
-  downstream system for the same night.
+`ALTER TABLE orders DISABLE TRIGGER audit_orders;` takes `ACCESS EXCLUSIVE` briefly, so it
+needs the `lock_timeout` treatment, and ⚠️ **it disables the trigger for live writes too**,
+not just yours. If live writes must stay audited, use a session-scoped guard inside the
+trigger instead: `IF current_setting('app.backfill', true) = 'on' THEN RETURN NEW; END IF;`
+- `updated_at`: do **not** bump it. Set it explicitly to its existing value in the
+`UPDATE`, or guard the trigger as above. Otherwise you have scheduled a full re-sync of every
+downstream system for the same night.
 - **Outbox**: the backfill should not write outbox rows at all. Its changes are not business
-  events.
+events.
 
 ### B-05 · Autovacuum cannot keep up, and then it is behind on everything
 
@@ -394,7 +445,7 @@ actually fine. On PostgreSQL 11 and earlier, where the default delay was 20 ms, 
 arithmetic gives **13 MB/s**, and that version of the folk wisdom ("autovacuum can never keep
 up") is still widely repeated. Check your version before believing either.
 
-The genuinely binding problem is usually not throughput but **`autovacuum_max_workers`** (three
+The genuinely binding problem is usually not throughput but `autovacuum_max_workers` (three
 by default) and the fact that one of them is now occupied by your 480 GB table for an hour,
 leaving two for the rest of the database.
 
@@ -412,7 +463,7 @@ ALTER TABLE orders RESET (autovacuum_vacuum_scale_factor,
                           autovacuum_vacuum_cost_limit);
 ```
 
-And **set `fillfactor` below 100 before the backfill** if you can afford the rewrite, or on the
+And **set** `fillfactor` **below 100 before the backfill** if you can afford the rewrite, or on the
 new table if you are creating one. With `fillfactor = 85`, updates that do not touch an indexed
 column can be HOT — the new row version goes on the same page and **no index entries are
 written at all**. That removes 200 of the 1,221 bytes of WAL per row (16%) and removes index
@@ -470,8 +521,7 @@ shrink on its own before MySQL 8.0's truncation, so that disk stays consumed.
 **What you see.** Each chunk takes 40 seconds instead of 80 milliseconds. `EXPLAIN` shows a
 sequential scan.
 
-**Mechanism.** The chunking predicate must be index-supported. `WHERE order_id >= $1 AND
-order_id < $2` uses the primary key and is fine. But a backfill keyed on something else —
+**Mechanism.** The chunking predicate must be index-supported. `WHERE order_id >= $1 AND order_id < $2` uses the primary key and is fine. But a backfill keyed on something else —
 `WHERE created_at >= $1 AND created_at < $2 AND amount IS NULL`, or
 `WHERE tenant_id = $1 AND amount IS NULL` — may have no usable index and scan 240 GB per chunk.
 
@@ -486,9 +536,9 @@ cheaper, and at the end it is empty, which makes "are we done?" an index-only lo
 than a full scan. But understand what it costs:
 
 - Building it when **every** row matches means building a full-size index: 521M entries at ~32
-  bytes = **17 GB**, taking 41 minutes under `CREATE INDEX CONCURRENTLY`.
+bytes = **17 GB**, taking 41 minutes under `CREATE INDEX CONCURRENTLY`.
 - Maintaining it during the backfill means every chunk also deletes 5,000 index entries,
-  adding WAL and index bloat.
+adding WAL and index bloat.
 - It must be dropped afterwards, which is another step to forget.
 
 **When it is worth it:** when the predicate cannot otherwise be indexed, or when the backfill
@@ -586,40 +636,57 @@ job is a cost to the log platform for no benefit.
 
 ## What to take away
 
-1. **A PostgreSQL `UPDATE` writes about 1.2 KB of WAL per row** on `orders` — 2.6× the row
+1. **A PostgreSQL** `UPDATE` **writes about 1.2 KB of WAL per row** on `orders` — 2.6× the row
+
    itself — because it writes a whole new tuple, index entries, and amortised full-page images.
-   521 million rows is **625 GB of WAL**.
+    521 million rows is **625 GB of WAL**.
 2. **A single-statement backfill leaves 240 GB of dead tuples and the table stays at double
+
    size**, because vacuum makes space reusable, not returned.
 3. **PostgreSQL rolls back instantly; MySQL and Oracle replay undo and take longer than the
+
    original.** This is why MySQL shops chunk harder.
-4. **Never use `OFFSET` to chunk.** On this table it is 52,000× more work and gets slower as it
+4. **Never use** `OFFSET` **to chunk.** On this table it is 52,000× more work and gets slower as it
+
    goes, so the first thousand chunks look fine.
-5. **`AND new_col IS NULL` in the backfill predicate is load-bearing**: it makes chunks
+5. `AND new_col IS NULL` **in the backfill predicate is load-bearing**: it makes chunks
+
    idempotent and it stops the backfill overwriting correct live writes with stale derivations.
 6. **Put the cursor update in the same transaction as the chunk.** A cursor anywhere else can
+
    disagree with the data.
-7. **Give the job a `state` column so it can be paused with one `UPDATE`.** A backfill you can
+7. **Give the job a** `state` **column so it can be paused with one** `UPDATE`**.** A backfill you can
+
    only kill is a backfill that will be killed badly.
 8. **Throttle on a measured signal with asymmetric backoff**, and pick the signal from your
+
    architecture — replica lag is meaningless on Aurora and essential on streaming replicas.
 9. **Riverbend's binding constraint is a Kafka topic in another team's system**, 79× away from
+
    tolerating the obvious plan. The database could finish in two hours; the ecosystem needs 63.
 10. **Enumerate everything that observes writes before setting a rate** — triggers, CDC,
+
     `updated_at`-based syncs, outbox, cache invalidation. The slowest one sets the rate.
-11. **Do not bump `updated_at`**, or you have scheduled a full re-sync of every downstream
+11. **Do not bump** `updated_at`, or you have scheduled a full re-sync of every downstream
+
     system keyed on it.
-12. **Set `fillfactor` below 100 before a whole-table backfill** so updates can be HOT. It
+12. **Set** `fillfactor` **below 100 before a whole-table backfill** so updates can be HOT. It
+
     removes the index-entry WAL (16%) and all index bloat.
-13. **Tune `autovacuum_vacuum_scale_factor` down to 0.01 for the duration**, because the default
+13. **Tune** `autovacuum_vacuum_scale_factor` **down to 0.01 for the duration**, because the default
+
     0.2 means autovacuum does not start until 104 million dead tuples.
 14. **A long transaction blocks vacuum on every table in the database**, and the verification
+
     query has the same hazard as the backfill.
 15. **Target a chunk *duration* of 50–200 ms, not a row count**, and cap WAL per chunk at
+
     about 10 MB.
 16. **Deploy the dual write before the backfill**, or the target set keeps growing and the
+
     arithmetic may never close.
 17. **At Lumen's 4,096 shards the same job is 45 days.** Execution time measured in months is
+
     not an operation; it is a programme, and it needs doc 11's machinery.
 
 Next: [07-dual-writes-shadow-reads-and-the-transition.md](07-dual-writes-shadow-reads-and-the-transition.md),

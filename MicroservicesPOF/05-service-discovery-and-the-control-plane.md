@@ -10,10 +10,13 @@ something is the control plane, and this doc argues that it is the largest point
 architectures have, for three reasons:
 
 1. **Its blast radius is everything.** A wrong answer from service discovery affects every
+
    request to every service. There is no bulkhead around it.
 2. **It fails at the worst moment.** Control-plane load is highest during data-plane incidents,
+
    because that is when everything is re-registering and re-resolving.
 3. **Nobody tests it.** Teams test "what if the database is down." Almost nobody tests "what if
+
    the service registry is down", because it feels like infrastructure rather than a dependency.
 
 By the end you should be able to answer, for your system: what happens to a running request if
@@ -32,7 +35,7 @@ seconds.
 - The set of `pricing-service` addresses.
 - Which of them are healthy.
 - Preferably, which are in its own availability zone (cross-zone traffic costs money and adds
-  latency — doc 13 works out both).
+latency — doc 13 works out both).
 - An answer fast enough that it does not add to request latency.
 
 Four architectures answer that, and they have genuinely different failure profiles.
@@ -85,22 +88,22 @@ sends a heartbeat every `N` seconds. The registry expires entries not heard from
 
 - Detects: process death, network partition from the registry.
 - Misses: **a process that is alive and heartbeating but cannot serve requests.** The heartbeat
-  thread is independent of the request path, so a service with an exhausted database pool
-  cheerfully heartbeats while failing every request. This is `D-04`.
+thread is independent of the request path, so a service with an exhausted database pool
+cheerfully heartbeats while failing every request. This is `D-04`.
 - Timing: detection takes up to the TTL. Eureka's defaults — 30 s heartbeat, 90 s TTL, plus a 60 s
-  eviction sweep — mean a dead instance can be advertised for **up to 150 seconds**. That surprises
-  people and it is the single most-cited Eureka complaint.
+eviction sweep — mean a dead instance can be advertised for **up to 150 seconds**. That surprises
+people and it is the single most-cited Eureka complaint.
 
 **Registry-initiated health checks (AWS target groups, Consul HTTP checks, Kubernetes probes).**
 The registry actively probes each instance.
 
 - Detects: anything the probe covers.
 - Misses: whatever the probe does not cover (`E-09`), and it introduces the deep-check hazard —
-  a shared-dependency failure removes every instance at once.
+a shared-dependency failure removes every instance at once.
 - Timing: `interval × unhealthy_threshold`. A 10 s interval with a threshold of 3 is 30 s.
 - Cost: `instances × checkers / interval` probes per second. At Northlight's scale this is a real
-  traffic source — 100,000 instances at one check per 10 s is 10,000 checks/s, and if every
-  checker checks every instance it is quadratic.
+traffic source — 100,000 instances at one check per 10 s is 10,000 checks/s, and if every
+checker checks every instance it is quadratic.
 
 **Orchestrator-driven (Kubernetes endpoints).** The orchestrator already knows which pods it
 scheduled and what their probe status is, and it publishes `EndpointSlice` objects derived from
@@ -109,8 +112,8 @@ that.
 - Detects: everything the orchestrator knows, which is a lot.
 - Misses: the same probe blind spots, plus the orchestrator's own propagation delay.
 - Timing: probe detection plus propagation through the API server, the endpoint controller, and
-  every watcher — typically 1–5 s in a small cluster, and **much longer in a large one**, which is
-  `D-03`.
+every watcher — typically 1–5 s in a small cluster, and **much longer in a large one**, which is
+`D-03`.
 
 In practice the strongest designs combine them: the orchestrator or agent registers, an active
 check verifies the real path, and the client independently ejects endpoints that fail it —
@@ -152,16 +155,20 @@ client will use when discovery is unavailable.
 **Prevent.** Fail-static, made explicit:
 
 1. **Cache the last good result on local disk**, not just in memory, so a process restart during
+
    a registry outage still has endpoints. Envoy does this with its persistent xDS cache; most
-   hand-rolled clients do not.
+    hand-rolled clients do not.
 2. **Never expire the cache due to registry unavailability.** Expire entries because the registry
+
    told you to, not because you could not ask.
 3. **Serve stale with a warning metric.** Emit `discovery_cache_age_seconds` and alert when it
+
    exceeds a few minutes. You want to know you are flying on stale data; you do not want to stop
-   flying.
+    flying.
 4. **Test it.** Block the registry in staging for 15 minutes and confirm traffic continues. This
+
    is a 30-minute experiment that most teams have never run and that frequently finds a total
-   outage waiting to happen.
+    outage waiting to happen.
 
 ### D-02 · Stale entries: traffic to instances that are gone
 
@@ -203,16 +210,16 @@ kubectl get endpointslices -l kubernetes.io/service-name=pricing-service -o wide
 **Prevent.** Attack each term:
 
 - **Graceful shutdown that outlives propagation** (`E-13`): the instance keeps serving for longer
-  than the deregistration takes, so the stale entry still works.
+than the deregistration takes, so the stale entry still works.
 - **Explicit deregistration on shutdown**, so you do not wait for a TTL. A `preStop` hook that
-  calls the registry's deregister API, then sleeps.
+calls the registry's deregister API, then sleeps.
 - **Client-side outlier ejection**: a client that gets connection-refused from an endpoint should
-  stop using it immediately, without waiting for the registry. This is the most effective single
-  fix because it operates in milliseconds rather than seconds, and it also covers the case where
-  the registry is simply wrong.
+stop using it immediately, without waiting for the registry. This is the most effective single
+fix because it operates in milliseconds rather than seconds, and it also covers the case where
+the registry is simply wrong.
 - **Retry on connection-refused** — this is the one error class that is unambiguously safe to
-  retry even for non-idempotent operations (doc 02's table), because nothing was processed.
-  A retry to a different endpoint makes the stale entry invisible to users.
+retry even for non-idempotent operations (doc 02's table), because nothing was processed.
+A retry to a different endpoint makes the stale entry invisible to users.
 
 ### D-03 · Deregistration lag at scale
 
@@ -297,12 +304,14 @@ dashboard shows.
 **Prevent.**
 
 1. **Fail to start rather than start broken.** If a required dependency cannot be reached at
+
    startup, exit non-zero. The orchestrator will retry, and a pod in `CrashLoopBackOff` receives
-   no traffic — which is exactly right. "Start anyway and degrade" is correct for *optional*
-   dependencies and dangerous for required ones.
+    no traffic — which is exactly right. "Start anyway and degrade" is correct for *optional*
+    dependencies and dangerous for required ones.
 2. **Outlier detection at the client or sidecar.** Envoy's `outlier_detection` ejects a host after
+
    N consecutive 5xx or after its error rate deviates from the fleet's. This catches the case
-   regardless of why it happened, in seconds, with no registry involvement:
+    regardless of why it happened, in seconds, with no registry involvement:
 
 ```yaml
 outlier_detection:
@@ -317,6 +326,7 @@ outlier_detection:
    host and you have built `E-09` case (b).
 
 3. **Readiness that tests the instance's own unique state**, per the `E-09` table — its own cache
+
    client, its own pool — while never testing shared dependencies.
 
 ### D-05 · The empty-list inversion
@@ -342,7 +352,7 @@ The same inversion appears in many places once you look for it:
 - A DNS query returning `SERVFAIL` treated as "no such host."
 - A config service returning an empty allowlist, interpreted as "allow nothing."
 - A feature-flag service returning `{}`, interpreted as "all flags off" — which turns off a
-  feature that has been on for two years and whose off-path no longer works.
+feature that has been on for two years and whose off-path no longer works.
 
 **Prevent.** The discipline is to **distinguish "I know there are none" from "I do not know"**, at
 every layer, and to make them different types in the code:
@@ -431,30 +441,35 @@ that gives one mistake a 100,000-sidecar blast radius.
 Real examples of pushes that are valid and catastrophic:
 
 - An mTLS policy set to `STRICT` for a namespace where one workload has no sidecar. That
-  workload becomes unreachable instantly.
+workload becomes unreachable instantly.
 - An authorisation policy with a typo in the principal, denying everything.
 - A timeout lowered from 3 s to 300 ms fleet-wide, so every p99 request now fails.
 - A retry policy added globally, producing `R-04` (duplicates on non-idempotent endpoints) and
-  `F-01` (amplification) simultaneously.
+`F-01` (amplification) simultaneously.
 - A locality-weighted routing change that sends all traffic to one zone.
 
 **Prevent.** Treat control-plane configuration exactly as you treat code, which almost nobody
 does:
 
 1. **Staged rollout by scope.** Apply to 1% of sidecars, then one service, then one zone, then
+
    one region, then everything — with an automated health gate at each step. The control plane
-   must support this natively (selecting a subset of nodes), and if it does not, that is a gap
-   worth closing.
+    must support this natively (selecting a subset of nodes), and if it does not, that is a gap
+    worth closing.
 2. **Automatic rollback** on error-rate regression during the rollout. This is the single most
+
    valuable control: the window between "bad push" and "rolled back" should be measured by a
-   machine, in tens of seconds, not by a human noticing.
+    machine, in tens of seconds, not by a human noticing.
 3. **Validation and simulation**: dry-run the config against the current endpoint state and
+
    assert invariants (every existing route still resolves; no route's timeout drops by more than
-   50%; no policy denies a currently-allowed principal).
+    50%; no policy denies a currently-allowed principal).
 4. **Two-person review for global-scope changes**, with scope explicit in the change itself — a
+
    change that says "applies to: all" should look different from one that says "applies to:
-   namespace=search".
+    namespace=search".
 5. **A tested emergency bypass**: the ability to freeze config distribution, so that a bad push
+
    stops spreading while you fix it, and the data plane continues on last-known-good.
 
 Doc 11 generalises all of this to every kind of change.
@@ -495,20 +510,20 @@ it) is the key metric and is frequently not measured.
 **Prevent.**
 
 - **Shard the control plane** so no server handles more than a bounded number of sidecars.
-  Northlight's rule is ~50,000 per xDS server with per-region, per-service-group partitioning.
-  Sharding also bounds the blast radius of a control-plane bug.
+Northlight's rule is ~50,000 per xDS server with per-region, per-service-group partitioning.
+Sharding also bounds the blast radius of a control-plane bug.
 - **Delta xDS / incremental updates.** Sending only the changed endpoints rather than the full
-  snapshot reduces the update volume by orders of magnitude — a 10,000-endpoint cluster churning
-  50 endpoints/s sends 50 updates, not 10,000.
+snapshot reduces the update volume by orders of magnitude — a 10,000-endpoint cluster churning
+50 endpoints/s sends 50 updates, not 10,000.
 - **Admission control on the control plane.** Rate-limit new stream establishment and full-snapshot
-  requests. A sidecar that has to wait 20 seconds for its initial config is fine (it is not
-  serving yet); a control plane that falls over is not.
+requests. A sidecar that has to wait 20 seconds for its initial config is fine (it is not
+serving yet); a control plane that falls over is not.
 - **Jittered reconnect on the sidecar side** with a cap, so 33,000 sidecars do not arrive in the
-  same second.
+same second.
 - **Fail-static everywhere**, so that a slow control plane degrades adaptability rather than
-  availability.
+availability.
 - **Capacity-plan the control plane for the failure case, not the steady state.** The design load
-  for an xDS fleet is "one AZ just died", not "Tuesday afternoon."
+for an xDS fleet is "one AZ just died", not "Tuesday afternoon."
 
 ### D-10 · Partial configuration: the sidecar has endpoints but not routes
 
@@ -549,15 +564,15 @@ that compound:
 
 - **TTL is advisory** (`E-01`), so propagation is unbounded.
 - **A UDP response is limited to 512 bytes** without EDNS0, which fits roughly 25 A records. A
-  service with 200 endpoints cannot be represented; the resolver gets a truncated subset, or
-  falls back to TCP, which many clients handle poorly. The 24 pods of `pricing-service` fit; the
-  200 pods of Lumen's feed service do not.
+service with 200 endpoints cannot be represented; the resolver gets a truncated subset, or
+falls back to TCP, which many clients handle poorly. The 24 pods of `pricing-service` fit; the
+200 pods of Lumen's feed service do not.
 - **No health signalling.** A DNS record says an address exists, not that it works.
 - **No weighting** in A records (SRV has priority and weight, and almost nothing uses SRV
-  correctly).
+correctly).
 - **Clients cache unpredictably** — this is `E-01` again, now on the internal path.
 
-And the Kubernetes-specific one that catches everybody: **`ndots:5`**. The default
+And the Kubernetes-specific one that catches everybody: `ndots:5`. The default
 `/etc/resolv.conf` in a pod contains `options ndots:5`, meaning any name with fewer than 5 dots
 is first tried with each search domain appended. Resolving `pricing-service` becomes:
 
@@ -632,7 +647,7 @@ Existing data is served (or not, depending on the system).
 cluster survives 1 failure; a 5-node cluster survives 2. Losing quorum means no writes, and
 depending on configuration, possibly no consistent reads.
 
-The specific way this bites: **`etcd` is the Kubernetes API server's only datastore.** Losing etcd
+The specific way this bites: `etcd` **is the Kubernetes API server's only datastore.** Losing etcd
 quorum means no pod scheduling, no endpoint updates, no deployments, no scaling — the entire
 control plane stops. The data plane keeps running (this is Kubernetes' static stability, and it
 is genuinely good), but nothing can change, which during an incident means nothing can be fixed.
@@ -683,43 +698,56 @@ and it is the half that turns a blip into an outage.
 ## What to take away
 
 1. **Service discovery has the widest blast radius of anything in your system** and usually the
+
    least testing. A wrong answer affects every request to every service, and there is no bulkhead
-   around it.
+    around it.
 2. **Discovery has four architectures with genuinely different failure profiles.** The mesh/xDS
+
    model is fail-static by design and removes per-language client duplication; it pays for that
-   with a control plane whose failures are global.
+    with a control plane whose failures are global.
 3. **A heartbeat proves a process is running, not that it can serve.** Eureka's defaults advertise
+
    a dead instance for up to 150 seconds. Combine registration with active checks and, most
-   importantly, with client-side outlier ejection, which is the only mechanism that reacts in
-   under a second.
+    importantly, with client-side outlier ejection, which is the only mechanism that reacts in
+    under a second.
 4. **"The registry said zero" and "I could not reach the registry" are different facts.** Conflating
+
    them (`D-05`) converts a control-plane blip into a total outage, and it is a handful of lines
-   of code to fix. Any component whose absence looks like an empty answer needs a three-valued
-   result.
+    of code to fix. Any component whose absence looks like an empty answer needs a three-valued
+    result.
 5. **Fail-static is the default posture for the whole control plane**: cache last-known-good on
+
    local disk, never expire it because you could not ask, emit cache age as a metric, and alert on
-   it.
+    it.
 6. **The black-hole instance is actively attracted traffic by least-request balancing** because it
+
    fails instantly. Fail to start rather than start broken, and run outlier detection with
-   `max_ejection_percent` set.
+    `max_ejection_percent` set.
 7. **Deregistration is a chain and each link scales differently.** Measure the real propagation
+
    time in your cluster; size graceful-shutdown windows from that measurement; and use IPVS or
-   eBPF rather than iptables kube-proxy past a few hundred services.
+    eBPF rather than iptables kube-proxy past a few hundred services.
 8. **Control-plane load peaks during data-plane incidents**, which is how a one-AZ failure becomes
+
    a total outage. Shard the control plane, use delta/incremental updates, admission-control new
-   streams, jitter reconnects, and capacity-plan for the failure case rather than for Tuesday.
+    streams, jitter reconnects, and capacity-plan for the failure case rather than for Tuesday.
 9. **A config push has the blast radius of a deploy and none of the process.** Stage it by scope,
+
    gate each stage on health, roll back automatically, validate against current state, and keep a
-   tested freeze mechanism.
+    tested freeze mechanism.
 10. **Use ADS, not separate xDS streams**, so a sidecar never holds an inconsistent partial
+
     configuration. Alert on NACK rate and per-node config staleness.
 11. **DNS is the weakest discovery mechanism**: advisory TTLs, a ~25-record UDP limit, no health,
+
     no weights. Inside Kubernetes, `ndots:5` turns one resolution into ten queries — use fully
-    qualified names with a trailing dot and run a node-local cache.
+      qualified names with a trailing dot and run a node-local cache.
 12. **Discovery is global unless something restricts it**, so cell and zone boundaries that exist
+
     only in routing configuration will leak. Enforce isolation at the network layer and alert on
-    cross-boundary traffic fraction.
+      cross-boundary traffic fraction.
 13. **Run the experiment**: block the registry for 15 minutes in pre-production, then unblock it
+
     and watch the recovery. Both halves find real problems, and most teams have run neither.
 
 Next: [06-data-layer-failure-points.md](06-data-layer-failure-points.md), which moves from

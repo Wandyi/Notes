@@ -42,12 +42,16 @@ flowchart LR
     end
 ```
 
-| Pattern | Who reads the DB on a miss | Consistency | Characteristic failure |
-|---|---|---|---|
-| **Cache-aside** | The application | Eventual; races on concurrent write (`C-08`) | Stampede on miss (`C-01`); every caller implements it slightly differently |
-| **Read-through** | The cache layer | Same as aside, but centralised | Cache becomes a hard dependency; its failure is total |
-| **Write-through** | — (writes go through) | Cache always current | Every write pays cache latency; a cache failure blocks writes |
-| **Write-behind** | — | **Cache is ahead of the DB** | **Data loss on cache failure** — acknowledged writes exist only in memory |
+
+
+
+| Pattern           | Who reads the DB on a miss | Consistency                                  | Characteristic failure                                                     |
+| ----------------- | -------------------------- | -------------------------------------------- | -------------------------------------------------------------------------- |
+| **Cache-aside**   | The application            | Eventual; races on concurrent write (`C-08`) | Stampede on miss (`C-01`); every caller implements it slightly differently |
+| **Read-through**  | The cache layer            | Same as aside, but centralised               | Cache becomes a hard dependency; its failure is total                      |
+| **Write-through** | — (writes go through)      | Cache always current                         | Every write pays cache latency; a cache failure blocks writes              |
+| **Write-behind**  | —                          | **Cache is ahead of the DB**                 | **Data loss on cache failure** — acknowledged writes exist only in memory  |
+
 
 Cache-aside is the default and the right default for most things, because a cache failure
 degrades you to origin rather than stopping you. Write-behind is the one to be careful with: it
@@ -56,6 +60,8 @@ Redis failure loses acknowledged data. That is fine for a view counter and not f
 else, and the distinction gets lost when someone enables it for performance.
 
 ## The failure catalogue
+
+
 
 ### C-01 · The cache stampede
 
@@ -230,16 +236,18 @@ redis-cli info commandstats | head -20
 **Prevent.**
 
 - **A local (in-process) cache in front of the shared cache.** This is the single most effective
-  fix. 200 Lumen instances each holding the hot key locally for 1 second reduces shared-cache
-  reads from 167,000/s to 200/s — an 835× reduction. The cost is up to 1 second of staleness and
-  a small amount of memory per instance, and for the overwhelming majority of hot keys (which are
-  hot precisely because they are popular *read-mostly* data) that is a trivial cost.
+fix. 200 Lumen instances each holding the hot key locally for 1 second reduces shared-cache
+reads from 167,000/s to 200/s — an 835× reduction. The cost is up to 1 second of staleness and
+a small amount of memory per instance, and for the overwhelming majority of hot keys (which are
+hot precisely because they are popular *read-mostly* data) that is a trivial cost.
 - **Replicate the hot key.** Write it under N suffixed names (`timeline:celebrity:0` …
-  `timeline:celebrity:15`) and have readers pick one at random. Sixteen nodes share the load. The
-  cost is 16× the memory for that key and 16 writes on update, which is fine for a small number
-  of hot keys.
+`timeline:celebrity:15`) and have readers pick one at random. Sixteen nodes share the load. The
+cost is 16× the memory for that key and 16 writes on update, which is fine for a small number
+of hot keys.
 - **Client-side hot-key detection.** Some clients track per-key request rates and promote hot keys
-  to a local cache automatically. This is the productised version of the first bullet.
+to a local cache automatically. This is the productised version of the first bullet.
+
+
 
 ### C-04 · The cache became load-bearing
 
@@ -268,10 +276,12 @@ a number that is not under your control.
 
 **Prevent.** Decide, deliberately, which category the cache is in, and design accordingly:
 
-| Category | Requirement | How to hold the line |
-|---|---|---|
-| **Optimisation** | Origin can serve 100% of traffic, just slower | Load-test origin with the cache disabled, quarterly. This is the test that proves the category. |
+
+| Category         | Requirement                                                 | How to hold the line                                                                                                        |
+| ---------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| **Optimisation** | Origin can serve 100% of traffic, just slower               | Load-test origin with the cache disabled, quarterly. This is the test that proves the category.                             |
 | **Load-bearing** | Origin cannot serve cold; the cache is a tier of the system | Treat it as a database: replication, failover, capacity planning, backup/warm standby, and an explicit cold-start procedure |
+
 
 Most systems should be honest that they are in the second category, and then give the cache the
 engineering attention a database gets. The common failure is to be in the second category while
@@ -280,11 +290,13 @@ believing you are in the first.
 Two mechanisms make a load-bearing cache survivable:
 
 - **A cold-start procedure that works**: admit traffic at a small percentage and ramp as the hit
-  rate climbs, rather than admitting 100% into an empty cache (`F-10`). This should be a runbook
-  with a script, not an improvisation.
+rate climbs, rather than admitting 100% into an empty cache (`F-10`). This should be a runbook
+with a script, not an improvisation.
 - **Aggressive load shedding at origin** (doc 03, `P-08`), so that a cold cache produces degraded
-  service rather than a collapse. Origin serving 600 req/s and shedding 4,400 is a bad afternoon;
-  origin accepting 5,000 and collapsing is an outage.
+service rather than a collapse. Origin serving 600 req/s and shedding 4,400 is a bad afternoon;
+origin accepting 5,000 and collapsing is an outage.
+
+
 
 ### C-05 · Cold start after a restart or a flush
 
@@ -312,15 +324,17 @@ flush in a test environment.
 **Prevent.**
 
 - **Never flush the whole cache.** `FLUSHALL` should not be available to anyone in production.
-  Invalidate by key or by prefix.
+Invalidate by key or by prefix.
 - **Persistence for restarts.** Redis RDB/AOF means a planned restart reloads the dataset from
-  disk in seconds rather than repopulating from origin over hours. This alone converts the most
-  common cause of cold start into a non-event.
+disk in seconds rather than repopulating from origin over hours. This alone converts the most
+common cause of cold start into a non-event.
 - **Replica promotion instead of restart.** A failover to a warm replica keeps the data.
 - **Multiple cache tiers with different failure domains**, so the L1 loss falls back to a warm L2
-  rather than to origin.
+rather than to origin.
 - **Warm the cache before taking traffic** — replay a sample of recent keys against the new tier
-  and only admit traffic once the hit rate is acceptable.
+and only admit traffic once the hit rate is acceptable.
+
+
 
 ### C-06 · No negative caching: the miss that repeats forever
 
@@ -346,16 +360,18 @@ resource in a loop.
 **Prevent.**
 
 - **Cache the negative result** with a short TTL (30–60 s, shorter than positive TTLs because a
-  thing that does not exist may start existing). Store a sentinel value, not an empty string, so
-  you can distinguish "cached: absent" from "not cached."
+thing that does not exist may start existing). Store a sentinel value, not an empty string, so
+you can distinguish "cached: absent" from "not cached."
 - **A Bloom filter of existing keys** in front of the cache for very high-cardinality spaces. A
-  Bloom filter for 100 million keys at a 1% false-positive rate is about 120 MB and answers
-  "definitely not present" in microseconds. It never says "definitely present", which is exactly
-  the direction you need.
+Bloom filter for 100 million keys at a 1% false-positive rate is about 120 MB and answers
+"definitely not present" in microseconds. It never says "definitely present", which is exactly
+the direction you need.
 - **Validate the key format before looking anything up.** A product ID that does not match the
-  expected shape needs no database query.
+expected shape needs no database query.
 - **Rate-limit by miss rate, per client.** A client whose requests miss 100% of the time is either
-  broken or hostile, and either way should be slowed down.
+broken or hostile, and either way should be slowed down.
+
+
 
 ### C-07 · Caching an error as if it were a value
 
@@ -409,25 +425,27 @@ against a 50 ms read latency, the window is open constantly, so a few of these h
 Now, why the obvious fixes do not work:
 
 - **"Update the cache instead of deleting it"** makes it worse: two concurrent writers can apply
-  their cache updates in the opposite order from their database updates, so the cache holds the
-  older value permanently. Deleting is strictly safer than updating.
+their cache updates in the opposite order from their database updates, so the cache holds the
+older value permanently. Deleting is strictly safer than updating.
 - **"Delete before writing the DB instead of after"** just moves the window: a reader can
-  repopulate from the old DB value between the delete and the write.
+repopulate from the old DB value between the delete and the write.
 
 **Prevent**, in increasing order of strength:
 
 1. **Delete-after-write plus a short TTL.** The TTL bounds the damage. This is what most systems
-   do and it is adequate when bounded staleness is acceptable — which it usually is.
+  do and it is adequate when bounded staleness is acceptable — which it usually is.
 2. **Delayed double delete.** Delete the key, write the DB, then delete again after a short delay
-   (longer than a typical read). The second delete removes anything a racing reader wrote. Simple,
+  (longer than a typical read). The second delete removes anything a racing reader wrote. Simple,
    effective, and not airtight.
 3. **Versioned cache entries.** Store `(value, version)` and only accept a write into the cache
-   if its version is greater than what is there. Redis can do this atomically with a Lua script.
+  if its version is greater than what is there. Redis can do this atomically with a Lua script.
    This is the same version-guard idea as `T-10` and it actually closes the race.
 4. **Invalidate from the change log, not from the application.** A CDC consumer reading the
-   database's WAL invalidates cache keys in commit order. Because it is downstream of the
+  database's WAL invalidates cache keys in commit order. Because it is downstream of the
    commit, it cannot race with it. This is the strongest option and it is why large systems tend
    to end up here.
+
+
 
 ### C-09 · Invalidation that silently fails
 
@@ -438,26 +456,28 @@ it.
 
 - The delete is issued after the transaction commits but the process crashes in between.
 - The cache is unreachable at that moment; the delete is dropped; the error is logged and
-  swallowed.
+swallowed.
 - The key used to invalidate does not match the key used to populate — a different serialisation,
-  a missing tenant prefix, a trailing slash. The most common cause, and it produces *permanent*
-  staleness because the correct key is never touched.
+a missing tenant prefix, a trailing slash. The most common cause, and it produces *permanent*
+staleness because the correct key is never touched.
 - The entry exists in multiple tiers (local, shared, CDN) and only one is invalidated.
 
 **Prevent.**
 
 - **A TTL on everything.** Even where you invalidate explicitly. The TTL is the backstop for
-  failed invalidation, and a cache entry with no TTL is a promise that your invalidation is
-  perfect, which it is not. If you catch yourself setting no expiry because "we always
-  invalidate", that is the bug.
+failed invalidation, and a cache entry with no TTL is a promise that your invalidation is
+perfect, which it is not. If you catch yourself setting no expiry because "we always
+invalidate", that is the bug.
 - **One function that builds cache keys**, used by both the read path and the invalidation path.
-  Key-construction divergence is a top cause and it is entirely preventable by construction.
+Key-construction divergence is a top cause and it is entirely preventable by construction.
 - **Invalidate from the change log** (`C-08` option 4), which makes invalidation a consequence of
-  the commit rather than a separate best-effort action.
+the commit rather than a separate best-effort action.
 - **Multi-tier invalidation with an explicit fan-out**: publish invalidations on a pub/sub channel
-  that every tier subscribes to, so a local cache in 200 instances is also cleared. Without this,
-  local caches (the `C-03` fix) become the `C-09` problem, which is a real trade — accept it by
-  keeping local TTLs very short (1–5 s).
+that every tier subscribes to, so a local cache in 200 instances is also cleared. Without this,
+local caches (the `C-03` fix) become the `C-09` problem, which is a real trade — accept it by
+keeping local TTLs very short (1–5 s).
+
+
 
 ### C-10 · Eviction pressure collapses the hit rate
 
@@ -474,12 +494,14 @@ same instance; a TTL that was raised; a bug writing unbounded key variants (`C-1
 
 The eviction policy matters here, and the default often does not match the intent:
 
-| Policy | Behaviour | When it is right |
-|---|---|---|
-| `noeviction` | Writes fail when full | When the cache is a system of record — and then you must monitor memory closely |
-| `allkeys-lru` | Evict least recently used | General caching. The usual right answer. |
-| `allkeys-lfu` | Evict least *frequently* used | Better when there is a stable hot set; resists a scan polluting the cache |
-| `volatile-lru` | Evict only keys with a TTL | **Dangerous**: if some keys have no TTL, they accumulate and eventually there is nothing evictable, and writes fail |
+
+| Policy         | Behaviour                     | When it is right                                                                                                    |
+| -------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `noeviction`   | Writes fail when full         | When the cache is a system of record — and then you must monitor memory closely                                     |
+| `allkeys-lru`  | Evict least recently used     | General caching. The usual right answer.                                                                            |
+| `allkeys-lfu`  | Evict least *frequently* used | Better when there is a stable hot set; resists a scan polluting the cache                                           |
+| `volatile-lru` | Evict only keys with a TTL    | **Dangerous**: if some keys have no TTL, they accumulate and eventually there is nothing evictable, and writes fail |
+
 
 `volatile-lru` with a mix of TTL and non-TTL keys is a common and confusing production failure:
 memory fills with immortal keys and the cache starts returning write errors while looking
@@ -559,7 +581,7 @@ deserialise is not obviously better than a 6 ms database query.
 feed). Compress large values (LZ4 or Zstandard: typically 3–5× on JSON for well under a
 millisecond). Use a compact binary format rather than JSON. And for genuinely large objects, do
 not use a shared cache — use a local cache or object storage with a CDN. The reference notes'
-[`caching/handlingLargeStructuresInCache.md`](../../../system-design-notes/caching/handlingLargeStructuresInCache.md)
+`[caching/handlingLargeStructuresInCache.md](../../../system-design-notes/caching/handlingLargeStructuresInCache.md)`
 goes deeper on this.
 
 ### C-13 · Multi-tier incoherence
@@ -575,13 +597,15 @@ instances sees whichever copy that instance holds.
 **Prevent.** Accept bounded incoherence and bound it tightly:
 
 - **Local caches get very short TTLs** (1–5 s). This makes the incoherence window small enough to
-  be invisible for most data, and it preserves nearly all of the hot-key benefit — a 1-second
-  local TTL on a key read 167,000 times/s still removes 99.9% of shared-cache load.
+be invisible for most data, and it preserves nearly all of the hot-key benefit — a 1-second
+local TTL on a key read 167,000 times/s still removes 99.9% of shared-cache load.
 - **Publish invalidations on a pub/sub channel** that every instance subscribes to, for data where
-  even seconds of staleness is unacceptable. Note that this is best-effort — an instance that
-  missed the message keeps its copy — so the short TTL is still the backstop.
+even seconds of staleness is unacceptable. Note that this is best-effort — an instance that
+missed the message keeps its copy — so the short TTL is still the backstop.
 - **Do not put user-specific or write-heavy data in a local cache.** Local caches are for hot,
-  shared, read-mostly data. That restriction is what makes them safe.
+shared, read-mostly data. That restriction is what makes them safe.
+
+
 
 ### C-14 · The cache that quietly became a database
 
@@ -614,13 +638,13 @@ because the correct configurations are opposites.
 clients are configured with less care than database clients because "it is just a cache":
 
 - **No timeout on cache operations.** A Redis node under pressure takes 3 seconds to respond, and
-  your 200 threads are all waiting on it. The cache, whose job is to make things fast, is now
-  `R-01`.
+your 200 threads are all waiting on it. The cache, whose job is to make things fast, is now
+`R-01`.
 - **No circuit breaker**, so the failure persists for the whole outage rather than falling back
-  to origin after a few failures.
+to origin after a few failures.
 - **The cache treated as a hard dependency**: `cache.get()` throws, the exception propagates, the
-  request fails. **A cache failure must never fail a request** — it should produce a miss. This is
-  a one-line fix that is missing surprisingly often.
+request fails. **A cache failure must never fail a request** — it should produce a miss. This is
+a one-line fix that is missing surprisingly often.
 - **Connection pool too small**, so the cache becomes a queueing point (`R-09`).
 
 **Prevent.** Treat the cache client with the full doc 02/03 discipline: a tight timeout (cache
@@ -637,7 +661,7 @@ def get_cached(key):
         return None                   # a miss, not a failure
 ```
 
-⚠️ With one caveat that must be stated: **if the cache is load-bearing (`C-04`), falling back to
+⚠️ With one caveat that must be stated: **if the cache is load-bearing (**`C-04`**), falling back to
 origin for 100% of traffic is the outage.** In that case the fallback must be combined with load
 shedding at origin, so a cache failure produces degraded service rather than a collapse. Which
 fallback is correct depends on which category the cache is in — which is why `C-04`'s question
@@ -646,42 +670,42 @@ is the one that matters.
 ## What to take away
 
 1. **Your capacity is a function of your hit rate, and your hit rate is not under your control.**
-   A 5-point drop at a 99% hit rate is a 6× origin load change. Know what hit rate your origin
+  A 5-point drop at a 99% hit rate is a 6× origin load change. Know what hit rate your origin
    can survive; for most mature systems the margin is far thinner than the team believes.
 2. **A stampede multiplies one key's work by the number of concurrent readers.** Lumen's hot
-   timeline generates 133,600 identical concurrent queries at expiry. Per-process request
+  timeline generates 133,600 identical concurrent queries at expiry. Per-process request
    coalescing alone reduces that by 668×, in about twenty lines.
 3. **Use all three anti-stampede techniques**: coalescing (one origin call per key per process),
-   probabilistic early recomputation (the key never actually expires under load), and
+  probabilistic early recomputation (the key never actually expires under load), and
    stale-while-revalidate (nobody ever waits).
 4. **Jitter every TTL, without exception.** Synchronised expiry turns a correct TTL into a
-   recurring hourly outage with no trigger anyone can point to.
+  recurring hourly outage with no trigger anyone can point to.
 5. **A hot key cannot be served from one cache node** — Redis is single-threaded and a large value
-   makes it bandwidth-bound at ~15,000 reads/s. The fix is a 1-second in-process local cache,
+  makes it bandwidth-bound at ~15,000 reads/s. The fix is a 1-second in-process local cache,
    which gives an 800× reduction for negligible staleness.
 6. **Ask in every design review: can origin serve 100% of traffic?** If not, the cache is a tier
-   of the system, not an optimisation, and needs a database's engineering attention — including a
+  of the system, not an optimisation, and needs a database's engineering attention — including a
    tested cold-start procedure and load shedding at origin.
-7. **Never `FLUSHALL`.** Enable persistence so restarts reload from disk, fail over to warm
-   replicas, and know your full-warm time (Lumen's is over two hours).
+7. **Never** `FLUSHALL`**.** Enable persistence so restarts reload from disk, fail over to warm
+  replicas, and know your full-warm time (Lumen's is over two hours).
 8. **Cache negative results** with a short TTL, or a caller requesting nonexistent keys bypasses
-   your cache entirely — accidentally or deliberately.
+  your cache entirely — accidentally or deliberately.
 9. **Never cache an error as a value.** A five-second blip becomes an hour of wrong answers, and
-   at the CDN it becomes an hour you cannot easily purge.
+  at the CDN it becomes an hour you cannot easily purge.
 10. **The cache-aside write race is real and the obvious fixes do not work.** Updating instead of
-    deleting is worse; deleting before the write just moves the window. Use short TTLs plus
+  deleting is worse; deleting before the write just moves the window. Use short TTLs plus
     delayed double delete, or — properly — version guards or invalidation driven from the change
     log.
 11. **Put a TTL on everything, even where you invalidate explicitly.** A key with no TTL is a
-    claim that your invalidation is perfect. Build cache keys in exactly one function used by
+  claim that your invalidation is perfect. Build cache keys in exactly one function used by
     both the read and the invalidate path.
 12. **Alert on eviction rate, not memory usage** — an LRU cache sits at 100% memory by design.
-    And check your eviction policy: `volatile-lru` with a mix of TTL and non-TTL keys eventually
+  And check your eviction policy: `volatile-lru` with a mix of TTL and non-TTL keys eventually
     makes writes fail while the cache looks half idle.
 13. **Separate "cache" Redis from "data" Redis** into different clusters with opposite
-    configurations, so nothing drifts into being a system of record by accident.
+  configurations, so nothing drifts into being a system of record by accident.
 14. **A cache failure must produce a miss, never a request failure** — with a tight timeout, a
-    breaker, and a bulkhead. Unless the cache is load-bearing, in which case the fallback must be
+  breaker, and a bulkhead. Unless the cache is load-bearing, in which case the fallback must be
     paired with origin-side shedding, or the fallback *is* the outage.
 
 Next: [09-asynchronous-and-event-driven-failures.md](09-asynchronous-and-event-driven-failures.md),

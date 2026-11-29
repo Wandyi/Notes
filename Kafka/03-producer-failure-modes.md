@@ -24,39 +24,38 @@ flowchart LR
     SND -->|"5. invoke callback"| CB["Your callback<br/>runs on the Sender thread"]
 ```
 
-
-
 Five things follow from this picture and each one is a production incident waiting for the right
 conditions:
 
 1. `send()` **returns before the record leaves the process.** It returns once the record is
-  appended to an in-memory batch. If the process dies now, the record is gone with no error
-   anywhere. This is `P-01`.
+
+   appended to an in-memory batch. If the process dies now, the record is gone with no error
+    anywhere. This is `P-01`.
 2. `send()` **can block anyway.** If the buffer is full or partition metadata is unknown, the
-  calling thread blocks for up to `max.block.ms` (60 s). This is `P-02`, and it surprises people
-   who believe `send()` is asynchronous in all circumstances.
+
+   calling thread blocks for up to `max.block.ms` (60 s). This is `P-02`, and it surprises people
+    who believe `send()` is asynchronous in all circumstances.
 3. **The only place you learn the outcome is the callback** (or the returned `Future`). Code that
-  ignores both cannot distinguish success from failure.
+
+   ignores both cannot distinguish success from failure.
 4. **Batching is per partition,** so records for different partitions are in different batches and
-  are sent in different requests, which can succeed and fail independently. Ordering across
-   partitions is therefore not merely unguaranteed — it is actively randomised by this design.
+
+   are sent in different requests, which can succeed and fail independently. Ordering across
+    partitions is therefore not merely unguaranteed — it is actively randomised by this design.
 5. **Multiple requests can be in flight to the same broker** (`max.in.flight.requests.per.connection`,
-  default 5). If request 1 fails and is retried while request 2 succeeded, the records land out of
-   order. This is `P-08`, and it is why the idempotent producer exists.
 
-
+   default 5). If request 1 fails and is retried while request 2 succeeded, the records land out of
+    order. This is `P-08`, and it is why the idempotent producer exists.
 
 ### The timeout model, which is layered and frequently misconfigured
 
 There are three independent clocks, and people routinely set the wrong one:
-
 
 | Setting               | Default | Covers                                                                          | When it fires                          |
 | --------------------- | ------- | ------------------------------------------------------------------------------- | -------------------------------------- |
 | `max.block.ms`        | 60,000  | `send()` waiting for buffer space or metadata                                   | Throws from `send()` **synchronously** |
 | `delivery.timeout.ms` | 120,000 | Total time from `send()` to final success or failure, **including every retry** | Fails the record via the callback      |
 | `request.timeout.ms`  | 30,000  | One network round trip to one broker                                            | Triggers a retry, not a failure        |
-
 
 The producer enforces `delivery.timeout.ms >= linger.ms + request.timeout.ms` at construction.
 
@@ -73,10 +72,7 @@ you can handle.
 
 ---
 
-
-
 ## Failure catalogue
-
 
 | Class                            | The question it answers                      | Scenarios       |
 | -------------------------------- | -------------------------------------------- | --------------- |
@@ -85,14 +81,9 @@ you can handle.
 | **C. It arrived out of order**   | Ordering was guaranteed. Was it?             | `P-08` … `P-09` |
 | **D. It arrived unevenly**       | One partition is much bigger than the others | `P-10` … `P-11` |
 
-
 ---
 
-
-
 ## Class A — it never arrived
-
-
 
 ### P-01 · Fire-and-forget: the callback nobody wrote
 
@@ -125,15 +116,16 @@ dropping error information on the floor.
 **Recover and prevent.** Three things, all cheap:
 
 1. **Always pass a callback**, and treat a non-null exception as a failure your application must
-  handle — retry to a local buffer, fail the HTTP request, or write to an outbox table:
+
+   handle — retry to a local buffer, fail the HTTP request, or write to an outbox table:
 2. **Close the producer on shutdown.** `producer.close()` flushes and waits. On Kubernetes that
-  means a `preStop` hook or a shutdown hook, plus a `terminationGracePeriodSeconds` long enough
-   to cover it — the same discipline as doc 01 (`B-01`), for the same reason.
+
+   means a `preStop` hook or a shutdown hook, plus a `terminationGracePeriodSeconds` long enough
+    to cover it — the same discipline as doc 01 (`B-01`), for the same reason.
 3. **If the caller needs certainty, do not use Kafka as the first write.** Write to your database
-  in the same transaction as the business change, then publish from there. That is the outbox
-   pattern, and doc 05 (`D-05`) covers it properly.
 
-
+   in the same transaction as the business change, then publish from there. That is the outbox
+    pattern, and doc 05 (`D-05`) covers it properly.
 
 ### P-02 · Buffer exhaustion: the asynchronous producer that blocks
 
@@ -194,13 +186,11 @@ with many line items, or an image-carrying `catalog.changes` event.
 
 **Mechanism.** Three limits, in two places, with names similar enough to be regularly confused:
 
-
 | Limit               | Where      | Default          | Applies to                                      |
 | ------------------- | ---------- | ---------------- | ----------------------------------------------- |
 | `max.request.size`  | Producer   | 1,048,576 (1 MB) | One record, checked client-side before batching |
 | `max.message.bytes` | **Topic**  | inherits broker  | One **compressed batch**, checked by the broker |
 | `message.max.bytes` | **Broker** | 1,048,588        | Default for topics that do not override it      |
-
 
 Two things about this table cause most of the confusion. The topic-level setting is
 `max.message.bytes` and the broker-level setting is `message.max.bytes` — the words are the same
@@ -255,13 +245,11 @@ question from the other direction.
 **Recover and prevent.** Set `delivery.timeout.ms` from the caller's tolerance, not from a
 default, and make the two cases explicit:
 
-
 | Producer                                   | Caller                    | `delivery.timeout.ms` | Reasoning                                            |
 | ------------------------------------------ | ------------------------- | --------------------- | ---------------------------------------------------- |
 | `checkout-api` → `orders.created`          | Mobile client, 2 s budget | 1,500                 | Fail fast, fall back to the outbox table             |
 | `warehouse-sync` → `inventory.adjustments` | Background job, no user   | 120,000               | Ride out any broker restart transparently            |
 | edge collectors → `clickstream.events`     | Nobody                    | 30,000                | Drop rather than hold memory; the data is disposable |
-
 
 ⚠️ If the caller's budget is shorter than a leader election, you have a design problem that
 producer configuration cannot fix: you need an outbox or a local queue, so that the synchronous
@@ -269,11 +257,7 @@ path does not depend on Kafka's availability at all.
 
 ---
 
-
-
 ## Class B — it arrived more than once
-
-
 
 ### P-05 · A duplicate from a retry of a write that actually succeeded
 
@@ -303,7 +287,11 @@ kafka-console-consumer.sh --bootstrap-server $BS --topic orders.created \
   --property print.key=true --property print.offset=true --property print.timestamp=true
 ```
 
-**Prevent.** The idempotent producer eliminates this specific duplicate (`P-06`). Idempotent consumers eliminate the rest (doc 05). You need both, and the second matters more, because **idempotence on the producer does not survive a producer restart.[IMPORTANT]**
+**Prevent.** The idempotent producer eliminates this specific duplicate (`P-06`). Idempotent consumers eliminate the rest (doc 05). You need both, and the second matters more, because **idempotence on the producer does not survive a producer restart.**
+
+> ```
+> [IMPORTANT]
+> ```
 
 ### P-06 · The idempotent producer, and exactly where it stops helping
 
@@ -330,15 +318,17 @@ silently disables idempotence.
 **Where it stops.** Two boundaries, both important:
 
 1. **It is per producer session.** The PID is assigned when the producer starts. Restart the
-  process and you get a new PID, so the broker cannot recognise a re-sent record from the
-   previous life of the application. A pod that crashes after `send()` succeeded but before it
-   recorded that fact, then restarts and re-sends, produces a duplicate that idempotence cannot
-   detect. Only a **transactional producer** with a stable `transactional.id` fences across
-   sessions (doc 05, `D-03`).
+
+   process and you get a new PID, so the broker cannot recognise a re-sent record from the
+    previous life of the application. A pod that crashes after `send()` succeeded but before it
+    recorded that fact, then restarts and re-sends, produces a duplicate that idempotence cannot
+    detect. Only a **transactional producer** with a stable `transactional.id` fences across
+    sessions (doc 05, `D-03`).
 2. **Broker-side producer state expires** after `producer.id.expiration.ms` (**1 day** by
-  default). A producer that sends nothing for a day and then sends again is treated as new. For
-   low-rate producers this is worth knowing about; for `catalog-admin` at 40 records/s it never
-   comes up, but for a producer that fires once a week it does.
+
+   default). A producer that sends nothing for a day and then sends again is treated as new. For
+    low-rate producers this is worth knowing about; for `catalog-admin` at 40 records/s it never
+    comes up, but for a producer that fires once a week it does.
 
 **Confirm it is on.** Producer logs the resolved configuration at startup. Check for
 `enable.idempotence = true` and the absence of `acks = 1`. Audit source for explicit `acks`
@@ -362,12 +352,15 @@ missing.
 The realistic causes, in order of likelihood:
 
 1. **Unclean leader election** (doc 02, `R-07`). The new leader's log is shorter, so the producer
-  state it holds is behind what the producer sent. This is the common case, and the exception is
-   often the *first* symptom anyone notices.
+
+   state it holds is behind what the producer sent. This is the common case, and the exception is
+    often the *first* symptom anyone notices.
 2. **Producer state expiry** — `producer.id.expiration.ms` elapsed and the broker forgot the PID,
-  then a retry arrived with a non-zero sequence.
+
+   then a retry arrived with a non-zero sequence.
 3. **Genuine data loss** from `min.insync.replicas=1` with a subsequent leader failure (doc 02,
-  `R-01`).
+
+   `R-01`).
 
 ⚠️ Treat this exception as a **data-loss alarm, not a client error.** The instinct is to catch it
 and re-create the producer, which restores throughput and hides the fact that records vanished.
@@ -386,11 +379,7 @@ election off.
 
 ---
 
-
-
 ## Class C — it arrived out of order
-
-
 
 ### P-08 · Reordering from in-flight requests plus retries
 
@@ -453,11 +442,7 @@ matters, a null key is a bug.
 
 ---
 
-
-
 ## Class D — it arrived unevenly
-
-
 
 ### P-10 · Key skew and the hot partition
 
@@ -501,18 +486,20 @@ topk(5, kafka_consumergroup_lag{consumergroup="search-indexer-group"})
 **Recover and prevent.** In increasing order of invasiveness:
 
 1. **Confirm the ordering requirement actually applies to that key.** Often it does not, and a
-  null key with the sticky partitioner solves the problem outright.
+
+   null key with the sticky partitioner solves the problem outright.
 2. **Add a salt to the key for hot entities only**: `sku-88431#3`, spreading one SKU across four
-  partitions. You keep ordering for cold keys and give it up for hot ones, which is usually the
-   correct trade because a hot key is one where the last write wins anyway.
+
+   partitions. You keep ordering for cold keys and give it up for hot ones, which is usually the
+    correct trade because a hot key is one where the last write wins anyway.
 3. **Aggregate before producing.** 900 adjustments/s for one SKU almost always represents
-  something that could be a single adjustment per 100 ms window. Reducing the rate at the source
-   is better than distributing it.
+
+   something that could be a single adjustment per 100 ms window. Reducing the rate at the source
+    is better than distributing it.
 4. **Two-stage processing.** Consume the hot partition with one member that does nothing but
-  dispatch to an internal bounded worker pool keyed by a finer identifier. Doc 06 (`L-06`)
-   covers the pattern and its ordering caveats.
 
-
+   dispatch to an internal bounded worker pool keyed by a finer identifier. Doc 06 (`L-06`)
+    covers the pattern and its ordering caveats.
 
 ### P-11 · The sticky partitioner and the short-lived producer
 
@@ -544,20 +531,16 @@ the records, or implement a round-robin partitioner explicitly.
 
 ---
 
-
-
 ## Throughput, briefly, because it is the usual reason people weaken durability
 
 Requests to weaken `acks` almost always start as throughput problems, and the batching settings
 are a much larger lever with no durability cost:
-
 
 | Setting            | Default | Effect of raising it                                                                                                                             |
 | ------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `linger.ms`        | 0       | Wait up to this long to fill a batch. **The single highest-value producer setting.** 5–20 ms typically multiplies throughput several times over. |
 | `batch.size`       | 16,384  | Larger batches per partition. Raise together with `linger.ms`; alone it does little because batches are sent when ready regardless.              |
 | `compression.type` | `none`  | `lz4` or `zstd`. Compression is per batch, so it improves with batch size, and it reduces replication and consumer bandwidth as well as disk.    |
-
 
 `linger.ms=0` means "send as soon as possible," which produces many small requests. At
 Riverbend's `clickstream.events` rate, `linger.ms=20` with `compression.type=lz4` typically
@@ -572,34 +555,42 @@ that work entirely.
 
 ---
 
-
-
 ## What to take away
 
 1. `send()` **does not send.** It appends to an in-memory batch and returns. Without a callback
-  and a `close()` on shutdown, you lose whatever is buffered with no error anywhere.
+
+   and a `close()` on shutdown, you lose whatever is buffered with no error anywhere.
 2. **The asynchronous producer becomes synchronous at the buffer limit.** Riverbend's
-  `checkout-api` has 5.2 seconds of buffer at peak; after that, every request thread blocks in
-   `send()`.
+
+   `checkout-api` has 5.2 seconds of buffer at peak; after that, every request thread blocks in
+    `send()`.
 3. **Set** `delivery.timeout.ms`**, not** `retries`**.** `retries` defaults to effectively infinite and
-  the real bound is the delivery timeout. Derive it from what the caller can wait for.
+
+   the real bound is the delivery timeout. Derive it from what the caller can wait for.
 4. **A timeout is the absence of information, not evidence of failure.** That is why at-least-once
-  exists, and why duplicates are a permanent property to be handled rather than a bug to be
-   fixed.
+
+   exists, and why duplicates are a permanent property to be handled rather than a bug to be
+    fixed.
 5. **Idempotence is on by default from Kafka 3.0, and it gives you ordering as well as
-  deduplication.** The exposure is producers that explicitly set `acks=1`, which silently
-   disables it.
+
+   deduplication.** The exposure is producers that explicitly set `acks=1`, which silently
+    disables it.
 6. **Idempotence is per producer session and expires after a day of silence.** Cross-restart
-  deduplication needs a transactional producer or an idempotent consumer.
+
+   deduplication needs a transactional producer or an idempotent consumer.
 7. `OutOfOrderSequenceException` **means acknowledged records are missing from the broker.**
-  Treat it as a data-loss alarm, not a client error to be swallowed by re-creating the producer.
+
+   Treat it as a data-loss alarm, not a client error to be swallowed by re-creating the producer.
 8. **Ordering requires one key per entity, in every code path, forever.** Null keys, inconsistent
-  key choices, and partition-count changes each break it, and none of them can be caught by
-   configuration.
+
+   key choices, and partition-count changes each break it, and none of them can be caught by
+    configuration.
 9. **Key skew cannot be fixed with more partitions or more consumers.** One key is one
-  serialisation domain. Salt it, aggregate it, or dispatch it internally.
+
+   serialisation domain. Salt it, aggregate it, or dispatch it internally.
 10. **Before weakening** `acks` **for throughput, set** `linger.ms` **and compression.** They are a far
-  bigger lever and they cost you nothing in durability.
+
+    bigger lever and they cost you nothing in durability.
 
 Next: [04-consumer-groups-and-rebalance-failures.md](04-consumer-groups-and-rebalance-failures.md),
 which is where the largest share of Kafka operational pain actually lives.

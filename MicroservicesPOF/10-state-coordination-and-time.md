@@ -38,7 +38,7 @@ It is wrong in at least four independent ways, and each one is a real incident.
 is 5. At minute 5 the lock expires while node A is still working. Node B acquires it and starts a
 second rollup. **Two rollups running concurrently is double-billing 240,000 orders.**
 
-**Wrong 2: `delete` deletes someone else's lock.** Continuing the above, node A finishes at
+**Wrong 2:** `delete` **deletes someone else's lock.** Continuing the above, node A finishes at
 minute 7 and runs `redis.delete("lock:invoice-rollup")` — deleting the lock **node B currently
 holds.** Node C acquires it. Now three processes have run or are running. The release must be
 conditional on ownership, which requires a compare-and-delete, which `DEL` is not:
@@ -72,7 +72,7 @@ A replicated one loses the lock on failover: A acquires the lock on the primary,
 dies before replicating that write, the replica is promoted without the lock, and B acquires it
 from the replica. Two holders, and no bug anywhere.
 
-(This is what the Redlock algorithm attempts to address by acquiring on a majority of independent
+(This is what the ***Redlock algorithm*** attempts to address by acquiring on a majority of independent
 Redis instances. It is genuinely contested whether it provides the guarantee it claims, and the
 disagreement is precisely about problem 3 — timing assumptions. The practical position: if you
 need a lock for *efficiency*, a single Redis lock is fine; if you need it for *correctness*, you
@@ -111,14 +111,13 @@ actually live, because the resource is the thing that observes the conflicting a
 
 In practice you often already have the mechanism:
 
-- **A version column** on the row, which is `T-11`'s optimistic concurrency. `UPDATE ... WHERE
-  version = $expected` is a fencing check.
+- **A version column** on the row, which is `T-11`'s optimistic concurrency. `UPDATE ... WHERE version = $expected` is a fencing check.
 - **A conditional write**: DynamoDB's condition expressions, S3's `If-Match`, Cassandra's
-  lightweight transactions.
-- **`zxid`** in ZooKeeper, the **`ModRevision`** in etcd, the **lease ID** in etcd — all are
-  monotonic and usable as tokens.
+lightweight transactions.
+- `zxid` in ZooKeeper, the `ModRevision` in etcd, the **lease ID** in etcd — all are
+monotonic and usable as tokens.
 - **A leader epoch**, which is exactly this applied to leadership (and what Kafka uses; see
-  [`../Kafka/02-replication-isr-and-durability.md`](../Kafka/02-replication-isr-and-durability.md)).
+`[../Kafka/02-replication-isr-and-durability.md](../Kafka/02-replication-isr-and-durability.md)`).
 
 The rule to take away: **if you cannot fence, your lock is an optimisation, not a guarantee.**
 That is often fine — say so explicitly and design for the duplicate.
@@ -152,14 +151,14 @@ it is a bad day and everything is 3× slower.
 **Prevent.**
 
 - **Renew the lease while working** (a heartbeat from a separate thread, renewing at TTL/3), so
-  the TTL only bounds how long a *dead* holder blocks others, not how long work may take.
+the TTL only bounds how long a *dead* holder blocks others, not how long work may take.
 - **Check you still hold the lock before each significant step**, and abort if you do not.
 - ⚠️ **The renewal thread must not be blocked by the work.** A renewal running on the same thread
-  as the work, or on a thread pool the work has exhausted, will not renew. This is a common and
-  subtle bug: the lock expires because the process is busy, which is exactly when it most needs
-  the lock. Use a dedicated thread.
+as the work, or on a thread pool the work has exhausted, will not renew. This is a common and
+subtle bug: the lock expires because the process is busy, which is exactly when it most needs
+the lock. Use a dedicated thread.
 - **Set the TTL from measured runtime**: `p99_runtime × 3`, re-derived when the workload changes.
-  And alert when actual runtime exceeds TTL/2, which is the leading indicator.
+And alert when actual runtime exceeds TTL/2, which is the leading indicator.
 
 ### L-03 · Lock contention as a throughput ceiling
 
@@ -202,10 +201,10 @@ concurrency (no lock at all — try, detect conflict, retry) when conflicts are 
 
 **The choice between optimistic and pessimistic follows directly from the conflict rate:**
 
-| Conflict rate | Use | Why |
-|---|---|---|
-| Low (< 5%) | **Optimistic** (version check, retry) | No lock overhead in the common case; the occasional retry is cheap |
-| High (> 20%) | **Pessimistic** (lock, or queue) | Retries dominate; optimistic degenerates into a livelock where everyone retries and nobody wins |
+| Conflict rate | Use                                   | Why                                                                                             |
+| ------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Low (< 5%)    | **Optimistic** (version check, retry) | No lock overhead in the common case; the occasional retry is cheap                              |
+| High (> 20%)  | **Pessimistic** (lock, or queue)      | Retries dominate; optimistic degenerates into a livelock where everyone retries and nobody wins |
 
 Gateline's front-row seats during a sale have a conflict rate near 100%, which is why optimistic
 concurrency is exactly wrong there and a queue per seat is exactly right.
@@ -259,15 +258,15 @@ reason.
 **Prevent.** Everything from `L-01`, plus:
 
 - **A leader epoch that increments on each election, carried on every action.** Downstreams
-  reject actions from a stale epoch. This is what Kafka's controller does and it is the
-  reference implementation of the idea.
+reject actions from a stale epoch. This is what Kafka's controller does and it is the
+reference implementation of the idea.
 - **A demotion path**: a leader that cannot renew its lease must **stop acting as leader
-  immediately**, before the lease expires, not after. The safe rule is to stop at
-  `lease_duration − max_clock_error − network_round_trip`, giving a safety margin so the old
-  leader has stopped before the new one starts.
+immediately**, before the lease expires, not after. The safe rule is to stop at
+`lease_duration − max_clock_error − network_round_trip`, giving a safety margin so the old
+leader has stopped before the new one starts.
 - **Prefer no leader at all.** Many "leader" designs exist only to prevent duplicate work, and
-  can be replaced by partitioning (each instance owns a hash range, no coordination needed) or
-  by making the work idempotent. **A design with no leader has no split brain.**
+can be replaced by partitioning (each instance owns a hash range, no coordination needed) or
+by making the work idempotent. **A design with no leader has no split brain.**
 
 ### L-06 · The lease renewed through the thing it protects
 
@@ -299,19 +298,19 @@ and it is why you are using a quorum system.
 The failure modes:
 
 - **Even-sized clusters.** A 4-node cluster tolerates 1 failure, exactly like a 3-node cluster,
-  while costing more and having a *higher* probability of some failure occurring. Use odd
-  numbers. A 2-node cluster is the worst case: it tolerates zero failures and a partition
-  deadlocks it.
+while costing more and having a *higher* probability of some failure occurring. Use odd
+numbers. A 2-node cluster is the worst case: it tolerates zero failures and a partition
+deadlocks it.
 - **All voters in one failure domain.** Three etcd nodes in one availability zone tolerate one
-  node failure and zero zone failures.
+node failure and zero zone failures.
 - **Reads served from a minority.** Consensus systems distinguish *linearizable* reads (which go
-  through consensus and are correct) from *local* reads (fast, and possibly stale — from a node
-  that has been partitioned off and does not know it). A client doing local reads from a
-  partitioned minority node gets stale data with no error. If you are using a consensus store
-  for correctness, use linearizable reads, and know that it costs a round trip.
+through consensus and are correct) from *local* reads (fast, and possibly stale — from a node
+that has been partitioned off and does not know it). A client doing local reads from a
+partitioned minority node gets stale data with no error. If you are using a consensus store
+for correctness, use linearizable reads, and know that it costs a round trip.
 - **The stale read after leader change** in systems with leader leases: an old leader can serve
-  reads from its local state for the remainder of its lease after a new leader has been elected.
-  Bounded, but nonzero.
+reads from its local state for the remainder of its lease after a new leader has been elected.
+Bounded, but nonzero.
 
 **Prevent.** Odd-sized clusters spread across failure domains; linearizable reads for anything
 correctness-critical; alert on leader-election rate (a healthy cluster elects a leader rarely —
@@ -331,16 +330,16 @@ resumed from a snapshot can be wrong by hours.
 Where this becomes a correctness bug:
 
 - **"Last write wins" conflict resolution by timestamp.** Cassandra's default. If node A's clock
-  is 200 ms ahead, A's writes always win, including when they are logically older. **Data is
-  silently lost**, deterministically, in favour of whichever node has the fastest clock.
+is 200 ms ahead, A's writes always win, including when they are logically older. **Data is
+silently lost**, deterministically, in favour of whichever node has the fastest clock.
 - **Token expiry.** A JWT issued with `exp = now + 300` by a server whose clock is 30 s ahead is
-  rejected as expired by a validator 30 s behind... or accepted 30 s after it should have been.
-  This is why validators should allow a small clock-skew tolerance (60 s is conventional).
+rejected as expired by a validator 30 s behind... or accepted 30 s after it should have been.
+This is why validators should allow a small clock-skew tolerance (60 s is conventional).
 - **Distributed rate limiting** over time windows: two limiters with skewed clocks disagree about
-  which window a request belongs to, so a client can get two windows' allowance at the boundary.
+which window a request belongs to, so a client can get two windows' allowance at the boundary.
 - **Ordering events from multiple producers** by timestamp (`L-10`).
 - **Lease expiry computed by comparing a remote expiry time against a local clock.** The leader
-  thinks it has 4 seconds left; the coordinator thinks the lease expired 1 second ago.
+thinks it has 4 seconds left; the coordinator thinks the lease expired 1 second ago.
 
 **Confirm it.**
 
@@ -356,13 +355,13 @@ threshold around 100 ms. This is a metric almost nobody alerts on and it is chea
 **Prevent.** The general rule: **never use a wall clock for anything where correctness depends on
 ordering or exclusivity.** Use instead:
 
-| Instead of | Use |
-|---|---|
-| Comparing timestamps from different machines | A logical clock: a version counter, a Lamport timestamp, or a hybrid logical clock (HLC) |
-| Last-write-wins by wall clock | Explicit versioning, CRDTs, or application-level merge |
-| Timeouts computed from wall clock | A **monotonic** clock (`CLOCK_MONOTONIC`, `System.nanoTime()`, Go's `time.Since`) |
-| Lease expiry across machines | Duration-based leases where the holder measures elapsed time locally with a monotonic clock, plus a safety margin |
-| Ordering events | A sequence number from the producer, or a single sequencer |
+| Instead of                                   | Use                                                                                                               |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Comparing timestamps from different machines | A logical clock: a version counter, a Lamport timestamp, or a hybrid logical clock (HLC)                          |
+| Last-write-wins by wall clock                | Explicit versioning, CRDTs, or application-level merge                                                            |
+| Timeouts computed from wall clock            | A **monotonic** clock (`CLOCK_MONOTONIC`, `System.nanoTime()`, Go's `time.Since`)                                 |
+| Lease expiry across machines                 | Duration-based leases where the holder measures elapsed time locally with a monotonic clock, plus a safety margin |
+| Ordering events                              | A sequence number from the producer, or a single sequencer                                                        |
 
 A **hybrid logical clock** is worth knowing about because it is the practical middle ground: it
 is a wall-clock timestamp adjusted so that it is always monotonic and always respects causality,
@@ -426,11 +425,11 @@ sort differently on different days. The bug is not reproducible.
 **Prevent.** Never order across producers by wall-clock timestamp:
 
 - **Single sequencer**: all events for one entity go through one producer or one partition, which
-  assigns a sequence number. This is what partitioning by entity key gives you (`Q-08`).
+assigns a sequence number. This is what partitioning by entity key gives you (`Q-08`).
 - **Causal metadata**: each event carries the version it was derived from, and the consumer
-  applies only in causal order.
+applies only in causal order.
 - **Version guard at apply time** (`T-10`): the robust answer, because it makes ordering
-  irrelevant rather than correct.
+irrelevant rather than correct.
 
 Keep the wall-clock timestamp for humans and for analytics. Just do not compute with it.
 
@@ -446,16 +445,16 @@ invalidates reasoning throughout a distributed system.
 **A process can stop for an arbitrary duration without knowing it happened.** Sources, with
 realistic magnitudes:
 
-| Cause | Typical | Worst seen |
-|---|---|---|
-| JVM full GC (large heap, CMS/parallel) | 100–500 ms | **tens of seconds** |
-| Go GC | < 1 ms | a few ms (Go's GC is genuinely low-pause) |
-| Container CPU throttling (`F-05`) | up to 87.5 ms per 100 ms period | seconds under heavy throttle |
-| Swap / memory pressure | 100 ms | minutes |
-| VM live migration | 100 ms | **seconds** |
-| Hypervisor steal time on a noisy host | 10 ms | seconds |
-| `SIGSTOP` from a debugger or an orchestrator | — | unbounded |
-| Slow disk blocking a synchronous write | 10 ms | **tens of seconds** on degraded storage |
+| Cause                                        | Typical                         | Worst seen                                |
+| -------------------------------------------- | ------------------------------- | ----------------------------------------- |
+| JVM full GC (large heap, CMS/parallel)       | 100–500 ms                      | **tens of seconds**                       |
+| Go GC                                        | < 1 ms                          | a few ms (Go's GC is genuinely low-pause) |
+| Container CPU throttling (`F-05`)            | up to 87.5 ms per 100 ms period | seconds under heavy throttle              |
+| Swap / memory pressure                       | 100 ms                          | minutes                                   |
+| VM live migration                            | 100 ms                          | **seconds**                               |
+| Hypervisor steal time on a noisy host        | 10 ms                           | seconds                                   |
+| `SIGSTOP` from a debugger or an orchestrator | —                               | unbounded                                 |
+| Slow disk blocking a synchronous write       | 10 ms                           | **tens of seconds** on degraded storage   |
 
 From inside the process, all of these look identical: one line of code took a long time. There is
 no callback for "you were paused."
@@ -464,15 +463,15 @@ no callback for "you were paused."
 
 - **Fencing tokens** so a resumed process's writes are rejected.
 - **Check the lease after the work, before committing.** The check is not sufficient on its own
-  (a pause can occur between the check and the commit) but combined with fencing it closes the
-  practical window.
+(a pause can occur between the check and the commit) but combined with fencing it closes the
+practical window.
 - **Idempotent operations** so a duplicate is harmless.
 - **Reduce pause length**: a smaller heap, a low-pause collector (ZGC, Shenandoah, G1 with a
-  pause target), `GOMEMLIMIT`, no swap, generous CPU requests and careful use of CPU limits (doc
-  12).
+pause target), `GOMEMLIMIT`, no swap, generous CPU requests and careful use of CPU limits (doc
+12).
 - **Monitor pause duration** as a first-class metric and alert on it. A service with 8-second GC
-  pauses will violate every timing assumption in the system, and nobody will connect the two
-  unless the metric exists.
+pauses will violate every timing assumption in the system, and nobody will connect the two
+unless the metric exists.
 
 ### L-12 · Coordination used where partitioning would do
 
@@ -483,14 +482,14 @@ and a dependency, for a problem that did not need it.
 distributed lock when the actual requirement is "do not do this work twice", and there are
 usually cheaper ways to get that:
 
-| Requirement | Coordination-free alternative |
-|---|---|
-| Process each item once | **Partition** the item space; each worker owns a range. Kafka consumer groups do exactly this. |
+| Requirement                         | Coordination-free alternative                                                                                                                                                                                                    |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Process each item once              | **Partition** the item space; each worker owns a range. Kafka consumer groups do exactly this.                                                                                                                                   |
 | One instance runs the scheduled job | A `CronJob` with the orchestrator handling singleton semantics, or a database row with a conditional update: `UPDATE jobs SET run_at=now() WHERE name=$1 AND run_at < now() - interval '1 hour'` — one row wins, no lock service |
-| Unique ID generation | Snowflake-style IDs from a per-instance node ID, or UUIDs. No coordination at all. |
-| Rate limiting | Per-instance limits with a shared approximate counter (doc 03, `P-11`) |
-| Don't send the email twice | An idempotency key checked at the point of sending |
-| Only one writer per entity | Route all writes for an entity to one shard by key — the writer is determined by the data, not by an election |
+| Unique ID generation                | Snowflake-style IDs from a per-instance node ID, or UUIDs. No coordination at all.                                                                                                                                               |
+| Rate limiting                       | Per-instance limits with a shared approximate counter (doc 03, `P-11`)                                                                                                                                                           |
+| Don't send the email twice          | An idempotency key checked at the point of sending                                                                                                                                                                               |
+| Only one writer per entity          | Route all writes for an entity to one shard by key — the writer is determined by the data, not by an election                                                                                                                    |
 
 The conditional-update trick in row two deserves emphasis because it replaces a lock service with
 a database row and is correct: the update is atomic, only one caller gets a nonzero row count,
@@ -542,40 +541,54 @@ moving the state into a linearizable store.
 ## What to take away
 
 1. **Every failure here is "two processes each believe they are the only one."** Locks, leaders,
+
    and clocks are three ways to get that wrong.
-2. **`SETNX` with a TTL is not mutual exclusion.** It has four independent defects: the TTL can
+2. `SETNX` **with a TTL is not mutual exclusion.** It has four independent defects: the TTL can
+
    be shorter than the work, `DEL` can delete someone else's lock, a process pause defeats any
-   TTL, and async replication loses the lock on failover.
+    TTL, and async replication loses the lock on failover.
 3. **No TTL is long enough**, because there is no bound on how long a process can be paused, and
+
    from inside the process a 40-second GC pause is indistinguishable from a slow line of code.
 4. **Fencing tokens are the fix**, because they move the guarantee from the lock to the resource —
+
    the only place that can observe the conflict. A version column, a conditional write, or a
-   leader epoch all work. **If you cannot fence, your lock is an optimisation, not a guarantee**,
-   and you should write that down.
+    leader epoch all work. **If you cannot fence, your lock is an optimisation, not a guarantee**,
+    and you should write that down.
 5. **Release must be conditional on ownership** (compare-and-delete via Lua or equivalent), and
+
    the lease must be renewed from a dedicated thread that the work cannot starve.
-6. **Throughput through a lock is `1 / hold_time`.** Gateline locking a whole event caps it at 25
+6. **Throughput through a lock is** `1 / hold_time`**.** Gateline locking a whole event caps it at 25
+
    reservations/s. Stripe the lock to the finest granularity the domain allows; that is the single
-   biggest lever.
+    biggest lever.
 7. **Optimistic concurrency below ~5% conflict rate, pessimistic above ~20%.** At near-100%
+
    contention, optimistic degenerates into everyone retrying and nobody winning.
 8. **Acquire locks in a globally consistent order** (sort by key) and deadlock becomes
+
    structurally impossible for that operation.
 9. **A leader is a lock with a longer lease and the same problems.** Use epochs, step down
+
    *before* the lease expires with a safety margin, and renew through a service independent of the
-   resource being led. Best of all, design so there is no leader.
+    resource being led. Best of all, design so there is no leader.
 10. **Odd-sized quorum clusters across failure domains**, linearizable reads where correctness
+
     depends on it, and alert on leader-election rate — an ongoing election rate means instability.
 11. **Never compare wall-clock timestamps from different machines for correctness.** Last-write-
+
     wins by timestamp silently discards data in favour of the fastest clock. Use logical clocks,
-    version counters, or a single sequencer; keep wall clocks for humans.
+      version counters, or a single sequencer; keep wall clocks for humans.
 12. **Use the monotonic clock for every duration.** A wall-clock subtraction can return a negative
+
     elapsed time after an NTP step, which reads as "infinite time remaining."
 13. **Alert on clock offset across the fleet** (~100 ms threshold) and on GC/pause duration. Both
+
     are cheap, both invalidate timing assumptions system-wide, and almost nobody has either.
 14. **Ask of every lock: what breaks if two run?** Idempotency, partitioning, and a conditional
+
     database update replace most locks, and each of those removes a dependency rather than adding
-    one.
+      one.
 
 Next: [11-deploys-config-and-schema-change.md](11-deploys-config-and-schema-change.md), which
 covers the cause of more outages than everything in this collection so far combined — the changes

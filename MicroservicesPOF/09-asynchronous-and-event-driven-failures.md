@@ -24,10 +24,12 @@ mechanics, ISR, rebalance protocols, delivery semantics, retention — is in
 A queue between producer and consumer buys four things:
 
 1. **Temporal decoupling.** The producer does not wait for the consumer. Checkout returns in 40 ms
+
    instead of 400 ms because it does not wait for the invoice, the email, and the analytics write.
 2. **Availability decoupling.** The consumer can be down and the producer keeps working. This is
+
    the big one: by doc 00's arithmetic, moving a dependency from the synchronous path to an
-   asynchronous one removes it from the availability product entirely.
+    asynchronous one removes it from the availability product entirely.
 3. **Rate decoupling (buffering).** A burst can be absorbed and processed at a steady rate.
 4. **Fan-out.** One event, many independent consumers, added without changing the producer.
 
@@ -40,8 +42,7 @@ And the thing it does **not** buy, which is the most common misconception:
 
 The distinction that matters: **a queue absorbs a *burst*; it does not absorb a *deficit*.** A
 burst is a temporary excess with an end — Riverbend's flash sale pushes 3,400 events/s for twenty
-minutes against a consumer that does 1,000/s, and the queue holds `(3,400 − 1,000) × 1,200 = 2.9
-million messages` which then drain over the next 48 minutes. That works.
+minutes against a consumer that does 1,000/s, and the queue holds `(3,400 − 1,000) × 1,200 = 2.9 million messages` which then drain over the next 48 minutes. That works.
 
 A deficit is a permanent excess: the producer averages 1,200/s and the consumer does 1,000/s.
 The queue grows forever. There is no amount of buffering that fixes it, and the queue's only
@@ -77,12 +78,12 @@ not shipped.
 signal because there is no request. The specific ways a consumer stops without erroring:
 
 - It crashed and the pod is in `CrashLoopBackOff`. The deployment shows `0/12 Ready`, which
-  nobody is looking at because the *service* has no traffic to fail.
+nobody is looking at because the *service* has no traffic to fail.
 - It is running but stuck — a deadlock, an infinite retry on one message (`Q-05`), a blocked call
-  to a dependency with no timeout (`R-01`).
+to a dependency with no timeout (`R-01`).
 - Its consumer group was rebalanced and one partition was never assigned.
 - Its scaling went to zero because the scaler used CPU, and a consumer waiting on a slow
-  downstream has low CPU.
+downstream has low CPU.
 - It is processing, correctly, at a rate below production (`Q-03`).
 
 **Confirm it.** There is exactly one signal that works, and it is not error rate, CPU, or pod
@@ -106,16 +107,19 @@ aws cloudwatch get-metric-statistics --namespace AWS/SQS \
 **Prevent.** Three things, and the first is non-negotiable:
 
 1. **Every queue and every consumer group has an age-of-oldest-message alert.** This is the async
+
    path's equivalent of an error-rate alert, and it is the only alert that detects the whole
-   class. If you have one async monitoring rule, make it this one.
+    class. If you have one async monitoring rule, make it this one.
 2. **A heartbeat that proves processing, not liveness.** Emit a metric each time a message is
+
    *successfully processed*. Alert when that rate is zero for longer than the expected quiet
-   period. This catches the case where the queue happens to be empty for a good reason versus the
-   consumer being dead.
+    period. This catches the case where the queue happens to be empty for a good reason versus the
+    consumer being dead.
 3. **End-to-end canary messages.** Inject a synthetic message every minute and measure how long
+
    it takes to come out the other end. This tests the whole path — producer, broker, consumer,
-   and the consumer's downstream — and it works even when the queue is otherwise empty, which is
-   exactly when lag metrics tell you nothing.
+    and the consumer's downstream — and it works even when the queue is otherwise empty, which is
+    exactly when lag metrics tell you nothing.
 
 ### Q-02 · Lag in messages is the wrong unit
 
@@ -189,14 +193,14 @@ deriv(kafka_consumergroup_lag{group="order-processor-group"}[10m])
 **Prevent.**
 
 - **Over-partition from the start.** Partitions are cheap up to a point (a few thousand per
-  broker); repartitioning a live topic is not. 24 partitions for a topic that needs 8 today gives
-  you room for 3× growth in consumer parallelism with no migration.
+broker); repartitioning a live topic is not. 24 partitions for a topic that needs 8 today gives
+you room for 3× growth in consumer parallelism with no migration.
 - **Autoscale consumers on lag, not on CPU.** KEDA's Kafka and SQS scalers do this. CPU is the
-  wrong signal for a consumer blocked on a downstream write, which is most consumers.
+wrong signal for a consumer blocked on a downstream write, which is most consumers.
 - **Capacity-plan the consumer against peak production, not average.** Or explicitly accept a
-  drain window and state it: "at flash-sale peak we fall behind by up to 2,440/s for 20 minutes,
-  accumulating 2.9M messages, draining in 48 minutes, so worst-case order latency is 68 minutes."
-  That is a decision. Discovering it during a sale is not.
+drain window and state it: "at flash-sale peak we fall behind by up to 2,440/s for 20 minutes,
+accumulating 2.9M messages, draining in 48 minutes, so worst-case order latency is 68 minutes."
+That is a decision. Discovering it during a sale is not.
 
 ### Q-04 · The backlog drains into a downstream that cannot take it
 
@@ -280,15 +284,15 @@ skipping is a correctness failure, and the right answer is to fix the consumer.
 **Prevent.**
 
 - **Bounded retries with a dead-letter queue.** A message that has failed N times (3–5) is routed
-  to a DLQ and the offset is committed. The partition unblocks. This is the single most important
-  defence and it is the difference between one lost message and a stopped pipeline.
+to a DLQ and the offset is committed. The partition unblocks. This is the single most important
+defence and it is the difference between one lost message and a stopped pipeline.
 - **Distinguish retryable from non-retryable failures**, exactly as in doc 02's error table. A
-  deserialisation error will never succeed — send it to the DLQ on the first attempt. A
-  downstream timeout might — retry that one. Retrying a permanent failure N times just delays
-  the inevitable and consumes capacity.
+deserialisation error will never succeed — send it to the DLQ on the first attempt. A
+downstream timeout might — retry that one. Retrying a permanent failure N times just delays
+the inevitable and consumes capacity.
 - **Never let message processing crash the process.** Catch at the message boundary.
 - **Validate at the producer.** A schema registry with compatibility enforcement stops most
-  poison messages from being written at all, which is a much better place to stop them.
+poison messages from being written at all, which is a much better place to stop them.
 
 ### Q-06 · The dead-letter queue nobody reads
 
@@ -303,18 +307,18 @@ For `orders.created`, every message in the DLQ is a customer order that was neve
 **Prevent.** A DLQ is a work queue for humans and it needs the same treatment as any other:
 
 - **Alert on DLQ depth > 0**, not on some threshold. A single dead-lettered order is worth
-  knowing about. If your DLQ routinely contains messages, either the threshold should be a
-  different number for a documented reason, or you have a bug you have normalised.
+knowing about. If your DLQ routinely contains messages, either the threshold should be a
+different number for a documented reason, or you have a bug you have normalised.
 - **Alert on DLQ *age*** as well as depth, so a slow trickle does not hide under a depth
-  threshold.
+threshold.
 - **A replay mechanism that exists and is tested.** After fixing the bug, you need to reprocess
-  the DLQ — which requires the messages to have retained enough context (original topic,
-  partition, offset, headers, failure reason, attempt count) to be replayed. Design the DLQ
-  record format for replay, not just for storage.
+the DLQ — which requires the messages to have retained enough context (original topic,
+partition, offset, headers, failure reason, attempt count) to be replayed. Design the DLQ
+record format for replay, not just for storage.
 - **A per-message owner.** The DLQ record should carry enough to route it to whoever can act:
-  which consumer failed, with what error.
+which consumer failed, with what error.
 - **Retention long enough to act** — 14 days minimum, and remember that a DLQ with a 7-day
-  retention silently deletes evidence of a problem you have not noticed yet.
+retention silently deletes evidence of a problem you have not noticed yet.
 
 ### Q-07 · Retry topics that loop
 
@@ -326,10 +330,10 @@ republishes to the main topic) is a good pattern, and it has two failure modes:
 
 - **No attempt counter**, so a permanently-failing message loops forever, and each loop adds load.
 - **The retry consumer publishes back to the main topic**, so the retried message is now behind
-  all the new messages *and* competes with them. At high failure rates the main topic fills with
-  retries and new messages are starved.
+all the new messages *and* competes with them. At high failure rates the main topic fills with
+retries and new messages are starved.
 
-**Prevent.** Carry an attempt count in a header, increment it on each retry, and route to the DLQ
+**Prevent.** Carry an **attempt count in a header**, increment it on each retry, and route to the DLQ
 at the maximum. Use escalating delay tiers (`retry.1m`, `retry.5m`, `retry.30m`) so a struggling
 downstream is not hammered. Cap total retry volume as a fraction of main-topic volume — the same
 retry-budget idea as doc 02, applied to queues.
@@ -452,17 +456,17 @@ The breaking changes, in order of how often they cause incidents:
 **Prevent.**
 
 - **A schema registry with enforced compatibility.** Backward compatibility (new consumers can
-  read old messages) is the minimum; **full compatibility** (both directions) is what you want for
-  events, because consumers and producers deploy independently in both orders.
+read old messages) is the minimum; **full compatibility** (both directions) is what you want for
+events, because consumers and producers deploy independently in both orders.
 - **Only ever add optional fields, and never reuse a field name or a tag number.** This is
-  Protobuf's discipline and it is correct for JSON and Avro too.
+Protobuf's discipline and it is correct for JSON and Avro too.
 - **Version the schema in a header**, so consumers can branch and so replays of old messages work.
 - **For a genuinely breaking change, publish a new topic**, migrate consumers one at a time, and
-  retire the old topic when its consumer count reaches zero. This costs a topic and removes the
-  coordinated-deploy requirement entirely.
+retire the old topic when its consumer count reaches zero. This costs a topic and removes the
+coordinated-deploy requirement entirely.
 - **Never change a unit or a meaning in place.** Add `amount_minor_units` alongside `amount`; do
-  not redefine `amount`. Silent semantic changes produce correctness failures that reconciliation
-  finds months later.
+not redefine `amount`. Silent semantic changes produce correctness failures that reconciliation
+finds months later.
 
 Doc 11 (`G-12`) covers contract change more generally, including the synchronous case.
 
@@ -477,25 +481,27 @@ must fire approximately once at approximately the right time.
 The implementations and their failures:
 
 - **A database polled for due rows.** `SELECT ... WHERE due_at < now() LIMIT 1000` every second.
-  Simple and correct, and it becomes a hot query on a hot index as volume grows, plus `S-02`'s
-  right-edge contention on the `due_at` index. Workable to maybe tens of thousands of pending
-  timers.
+Simple and correct, and it becomes a hot query on a hot index as volume grows, plus `S-02`'s
+right-edge contention on the `due_at` index. Workable to maybe tens of thousands of pending
+timers.
 - **Per-item delayed messages** (SQS delay, RabbitMQ TTL+DLX, Kafka with a delay topic). Each has
-  a maximum delay (SQS: 15 minutes) and per-message cost.
+a maximum delay (SQS: 15 minutes) and per-message cost.
 - **In-memory timers.** Fastest, and **lost entirely on restart**. Acceptable only for timers
-  whose loss is harmless.
+whose loss is harmless.
 - **A dedicated scheduler** (a timing wheel, Quartz, Temporal). Correct and operationally
-  heavier.
+heavier.
 
 The two failure modes all of them share:
 
 1. **Synchronised firing.** A million orders placed during a sale all have a 30-minute expiry, so
+
    a million timers fire in the same second — `F-02` in the timer layer. Jitter the deadline
-   (30 minutes ± 2) and rate-limit the firing.
+    (30 minutes ± 2) and rate-limit the firing.
 2. **The timer fires but the work does not happen**, and there is no second chance because the
-   timer is consumed. Timers must be idempotent and re-derivable: better to store the *deadline*
-   as state and sweep for expired rows than to rely on a fired-once event. Then a missed sweep is
-   caught by the next one.
+
+   timer is consumed. Timers must be idempotent and re-derivable: better to ++store the *deadline*
+    as state and sweep for expired rows++ than to rely on a fired-once event. Then a missed sweep is
+    caught by the next one.
 
 The design that holds up: **store the deadline as a column, sweep for expiries, and make the
 sweep idempotent.** It is boring, survives restarts, is queryable ("how many orders are about to
@@ -546,38 +552,53 @@ stopped.
 ## What to take away
 
 1. **An async failure has no error rate, no latency, and idle CPU.** Every dashboard is green
+
    while no work is being done, which is why async incidents last hours and synchronous ones last
-   minutes.
+    minutes.
 2. **A queue does not add capacity.** It absorbs a burst (a temporary excess with an end) and
+
    does nothing about a deficit (a permanent one) except delay the moment you find out.
 3. **Age of the oldest unprocessed message is the one alert that detects the whole class.** If you
+
    add one thing from this doc, add that.
 4. **Lag in messages is meaningless across topics** — 10,000 messages is 0.3 s on one topic and
+
    4 minutes on another. Alert on time, and express the SLO in time.
 5. **Consumer parallelism is capped by partition count.** Over-partition from the start;
+
    repartitioning a live topic is painful and breaks key ordering.
 6. **Autoscale consumers on lag, not CPU.** A consumer blocked on a slow downstream has low CPU
+
    and infinite lag.
 7. **Compute your drain time before the incident and rate-limit the drain.** A backlog released at
+
    maximum rate is 3× normal load into a downstream sized for normal — the most predictable second
-   outage there is. Seventy-five safe minutes beats twenty-five that re-break the database.
+    outage there is. Seventy-five safe minutes beats twenty-five that re-break the database.
 8. **A poison message blocks its whole partition.** Bounded retries plus a DLQ, distinguishing
+
    retryable from permanent failures, and never letting a message crash the process.
 9. **Alert on DLQ depth > 0, not on a threshold.** Design the DLQ record for *replay* — original
+
    topic, offset, headers, error, attempt count — and test the replay path.
 10. **Ordering guarantees are narrower than you think** and are broken downstream by parallel
+
     consumers, retries, and batching. Partition by entity key *and* guard application by version.
 11. **At-least-once is the contract, so a non-idempotent consumer is incorrect, not unlucky.**
+
     Deduplicate in the consumer's own store, in the same transaction as the effect.
-12. **Propagate `traceparent` in message headers**, or your traces stop at the queue and every
+12. **Propagate** `traceparent` **in message headers**, or your traces stop at the queue and every
+
     async incident becomes timestamp archaeology.
 13. **Event fan-out multiplies**: Riverbend's 35 message deliveries per order accumulated one
+
     consumer at a time. Build the event graph from real traffic, detect cycles in CI, and carry a
-    hop count.
+      hop count.
 14. **An event schema is a permanent contract with consumers you do not know about.** Enforce full
+
     compatibility, only add optional fields, and never change a unit or a meaning in place — that
-    last one produces silent correctness failures that reconciliation finds months later.
+      last one produces silent correctness failures that reconciliation finds months later.
 15. **Store deadlines as state and sweep, rather than relying on fired-once timers**, and jitter
+
     every deadline so a million orders do not expire in the same second.
 
 Next: [10-state-coordination-and-time.md](10-state-coordination-and-time.md), which covers what

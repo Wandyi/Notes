@@ -89,7 +89,7 @@ Lose 3 while a deploy is in progress (2 more pods unavailable):
 So "70% utilisation" is comfortable for a single instance loss and an outage for a zone loss.
 The headroom question is not "what is our utilisation?" but:
 
-> **What is our utilisation when we have lost `k` instances, where `k` is the largest failure we
+> **What is our utilisation when we have lost** `k` **instances, where** `k` **is the largest failure we
 > intend to survive?**
 
 For a service spread across 3 availability zones, `k` is one third of the fleet, because that is
@@ -108,13 +108,13 @@ capacity plans assume. Many teams discover this during their first zone failure.
 The alternatives, if 47% is too expensive:
 
 - **Accept degradation during a zone loss** — run at 60%, accept that a zone failure means
-  elevated latency (not errors) for the duration. This is often the right trade, and the point is
-  to make it a decision rather than a discovery.
+elevated latency (not errors) for the duration. This is often the right trade, and the point is
+to make it a decision rather than a discovery.
 - **Four or more zones**, so losing one costs 25% rather than 33%.
 - **Shed load during a zone failure** (doc 03), so the surviving capacity serves the most valuable
-  traffic rather than degrading everything.
+traffic rather than degrading everything.
 - **Scale up on zone failure** — but this depends on the control plane and on cloud capacity at
-  the worst moment (`N-11`), so it is a plan, not a guarantee.
+the worst moment (`N-11`), so it is a plan, not a guarantee.
 
 ## The failure catalogue
 
@@ -235,18 +235,18 @@ Typical total                           ~3–5 min; with a new node, 6–10 min
 **Prevent.** Attack the big terms:
 
 - **Pre-pull images** onto every node (a DaemonSet that pulls, or the node image baked with
-  them). This removes the largest variable term.
+them). This removes the largest variable term.
 - **Over-provisioned placeholder pods**: low-priority pods that reserve node capacity and are
-  evicted instantly when a real pod needs the space. This converts "wait for a node" into "wait
-  for a pod", removing 60–180 seconds.
+evicted instantly when a real pod needs the space. This converts "wait for a node" into "wait
+for a pod", removing 60–180 seconds.
 - **Shorten the metric window** to 30 s, accepting more noise, and compensate with a scale-down
-  stabilisation window.
+stabilisation window.
 - **Predictive / scheduled scaling** for known patterns. Gateline scales for the sale on a
-  schedule; Riverbend scales for the daily peak on a schedule. Reactive autoscaling then only has
-  to handle the residual.
+schedule; Riverbend scales for the daily peak on a schedule. Reactive autoscaling then only has
+to handle the residual.
 - **And most importantly: do not rely on autoscaling for failure survival.** Headroom is the
-  mechanism for failures; autoscaling is the mechanism for demand growth. Conflating them is
-  `N-01`.
+mechanism for failures; autoscaling is the mechanism for demand growth. Conflating them is
+`N-01`.
 
 ### N-04 · Oscillation
 
@@ -321,15 +321,15 @@ Period:  |--- 12.5 ms running ---|--------- 87.5 ms throttled ---------|
 Consequences:
 
 - Any request in flight when the quota is exhausted takes up to 87.5 ms longer, for no reason
-  visible in the application.
+visible in the application.
 - Average CPU utilisation reports as `12.5 / 100 = 12.5%` of a core — so the dashboard says the
-  container is nearly idle while it is being throttled 87.5% of the time.
+container is nearly idle while it is being throttled 87.5% of the time.
 - The effect worsens with more threads: the quota is consumed faster, so the throttled fraction
-  of each period is longer. **A runtime that sizes its thread pool from the node's core count
-  rather than the container's limit is the usual cause**: a JVM or a Go program on a 64-core node
-  with `limits.cpu: 2` will create dozens of threads against a 200 ms-per-second budget.
+of each period is longer. **A runtime that sizes its thread pool from the node's core count
+rather than the container's limit is the usual cause**: a JVM or a Go program on a 64-core node
+with `limits.cpu: 2` will create dozens of threads against a 200 ms-per-second budget.
 - It feeds `F-05`: higher latency means more concurrent requests means more threads active means
-  faster quota burn.
+faster quota burn.
 
 **Confirm it.** The metric is unambiguous and most dashboards do not show it:
 
@@ -349,19 +349,21 @@ cat /sys/fs/cgroup/cpu.stat        # cgroup v2
 **Prevent.** Three options, and the choice is genuinely debated:
 
 1. **Set CPU requests accurately and omit CPU limits** for latency-sensitive services. Requests
+
    guarantee a share under contention; without a limit, a container can burst into idle capacity
-   instead of being throttled. The risk is a runaway container starving neighbours — mitigated by
-   accurate requests (which govern scheduling and the contention share) and by monitoring. This
-   is what a growing number of large Kubernetes operators do, and it is the recommendation for
-   user-facing services.
+    instead of being throttled. The risk is a runaway container starving neighbours — mitigated by
+    accurate requests (which govern scheduling and the contention share) and by monitoring. This
+    is what a growing number of large Kubernetes operators do, and it is the recommendation for
+    user-facing services.
 2. **Set generous limits** (2–4× the request) so throttling is rare, if your organisation
+
    requires limits.
 3. **Make the runtime container-aware**, always, regardless of the above:
    - Go: `GOMAXPROCS` must match the CPU limit, not the node's core count. Use
-     `go.uber.org/automaxprocs` — it reads the cgroup limit at startup. This single import fixes
-     a large fraction of real throttling incidents.
+    `go.uber.org/automaxprocs` — it reads the cgroup limit at startup. This single import fixes
+    a large fraction of real throttling incidents.
    - Java 10+: `-XX:+UseContainerSupport` is on by default and respects cgroup limits for
-     `availableProcessors()` and heap sizing. Verify it is not disabled.
+   `availableProcessors()` and heap sizing. Verify it is not disabled.
    - Node.js: `UV_THREADPOOL_SIZE` and any worker pool must be sized from the limit.
 
 ### N-07 · Memory limits and the OOMKill loop
@@ -376,14 +378,14 @@ opportunity to clean up.
 Why it happens in clusters:
 
 - **The runtime does not know its limit.** A JVM with no `-XX:MaxRAMPercentage` defaults to a
-  fraction of *host* memory, so a JVM in a 2 GiB container on a 64 GiB node may size its heap
-  at 16 GiB and be killed as it grows into it. Same problem as `N-06`, different resource.
+fraction of *host* memory, so a JVM in a 2 GiB container on a 64 GiB node may size its heap
+at 16 GiB and be killed as it grows into it. Same problem as `N-06`, different resource.
 - **Off-heap memory is not counted by the runtime but is counted by the cgroup**: direct byte
-  buffers, thread stacks (1 MB × thread count), metaspace, JIT code cache, native libraries,
-  and the page cache for files the container reads.
+buffers, thread stacks (1 MB × thread count), metaspace, JIT code cache, native libraries,
+and the page cache for files the container reads.
 - **A slow leak** crosses the limit after hours or days — and because all pods started at the
-  same time, they all cross it at the same time, which is a correlated failure (doc 00) and looks
-  like an external event.
+same time, they all cross it at the same time, which is a correlated failure (doc 00) and looks
+like an external event.
 - **A traffic spike** increases in-flight requests, which increases memory per `R-13`.
 
 And then the loop: the pod is killed, restarts cold (`F-10`), its share of traffic moves to
@@ -405,15 +407,15 @@ container_memory_working_set_bytes / container_spec_memory_limit_bytes
 **Prevent.**
 
 - **Tell the runtime its limit.** `GOMEMLIMIT` for Go (a soft limit that makes the GC work harder
-  rather than being killed); `-XX:MaxRAMPercentage=75` for the JVM (leaving 25% for off-heap);
-  `--max-old-space-size` for Node.
-- **Set `requests == limits` for memory.** Memory is incompressible, so a memory request lower
-  than the limit means you are gambling that the node has spare memory when you need it — and
-  when it does not, you are evicted rather than throttled. Guaranteed QoS (`N-08`) is the right
-  class for anything that matters.
+rather than being killed); `-XX:MaxRAMPercentage=75` for the JVM (leaving 25% for off-heap);
+`--max-old-space-size` for Node.
+- **Set** `requests == limits` **for memory.** Memory is incompressible, so a memory request lower
+than the limit means you are gambling that the node has spare memory when you need it — and
+when it does not, you are evicted rather than throttled. Guaranteed QoS (`N-08`) is the right
+class for anything that matters.
 - **Alert on working set / limit above 80%**, which gives you warning before the kill.
 - **Size the limit from measurement under load**, including off-heap, not from the runtime's heap
-  setting.
+setting.
 
 ### N-08 · QoS class and eviction order
 
@@ -446,15 +448,15 @@ across every pod on one node.
 **Mechanism.** Node-level resources that are shared, finite, and absent from every capacity
 dashboard:
 
-| Resource | Default | Symptom when exhausted | Who consumes it |
-|---|---|---|---|
-| File descriptors | 1,024 soft / 1,048,576 hard per process | `EMFILE: too many open files` | Every socket, file, and pipe. A connection leak is the usual cause. |
-| Process IDs (per node) | `kernel.pid_max`, often 4 million; **per-pod `pids_limit` often 4,096** | `fork: resource temporarily unavailable` | Thread-heavy runtimes; a fork bomb in one pod |
-| conntrack entries | `nf_conntrack_max`, often 131,072–262,144 | Random connection failures and timeouts, **for every pod on the node** | Every tracked connection; a high connection-rate pod exhausts it for its neighbours |
-| Ephemeral ports | 28,232 by default (`E-10`) | `EADDRNOTAVAIL` | Outbound connections without pooling |
-| Inodes | Set at filesystem creation | `no space left on device` with free bytes | Many small files: logs, cache files, container layers |
-| Ephemeral storage | Node disk | Pod eviction | Logs written to the container filesystem; `emptyDir` |
-| ARP table | `gc_thresh3`, default 1,024 | Intermittent network failures in large clusters | Many pods per node |
+| Resource               | Default                                                                     | Symptom when exhausted                                                 | Who consumes it                                                                     |
+| ---------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| File descriptors       | 1,024 soft / 1,048,576 hard per process                                     | `EMFILE: too many open files`                                          | Every socket, file, and pipe. A connection leak is the usual cause.                 |
+| Process IDs (per node) | `kernel.pid_max`, often 4 million; **per-pod** `pids_limit` **often 4,096** | `fork: resource temporarily unavailable`                               | Thread-heavy runtimes; a fork bomb in one pod                                       |
+| conntrack entries      | `nf_conntrack_max`, often 131,072–262,144                                   | Random connection failures and timeouts, **for every pod on the node** | Every tracked connection; a high connection-rate pod exhausts it for its neighbours |
+| Ephemeral ports        | 28,232 by default (`E-10`)                                                  | `EADDRNOTAVAIL`                                                        | Outbound connections without pooling                                                |
+| Inodes                 | Set at filesystem creation                                                  | `no space left on device` with free bytes                              | Many small files: logs, cache files, container layers                               |
+| Ephemeral storage      | Node disk                                                                   | Pod eviction                                                           | Logs written to the container filesystem; `emptyDir`                                |
+| ARP table              | `gc_thresh3`, default 1,024                                                 | Intermittent network failures in large clusters                        | Many pods per node                                                                  |
 
 The two that cause the most confusing incidents are **conntrack** and **inodes**, because both
 present as something else entirely and both are node-scoped, so one pod's behaviour breaks every
@@ -492,30 +494,30 @@ configuration. Correlated with something else's activity.
 **Mechanism.** Shared resources that the scheduler does not account for:
 
 - **CPU cache and memory bandwidth.** Two containers on the same socket compete for L3 cache. A
-  batch job doing a large scan evicts a latency-sensitive service's working set from cache, and
-  the service's instruction-per-cycle rate halves. Neither container exceeds any limit.
+batch job doing a large scan evicts a latency-sensitive service's working set from cache, and
+the service's instruction-per-cycle rate halves. Neither container exceeds any limit.
 - **Disk I/O.** `requests`/`limits` do not cover IOPS by default. One pod doing a large sequential
-  read saturates the node's disk queue, and everyone's fsync latency goes up — which, if one of
-  those neighbours is etcd, takes out the cluster's control plane (`D-13`).
+read saturates the node's disk queue, and everyone's fsync latency goes up — which, if one of
+those neighbours is etcd, takes out the cluster's control plane (`D-13`).
 - **Network bandwidth.** Not limited by default. One pod can saturate the node's NIC.
 - **The conntrack and PID tables** from `N-09`.
 - **The kernel itself**: a pod doing very high syscall rates consumes kernel CPU attributed
-  oddly.
+oddly.
 
 **Prevent.**
 
 - **Separate node pools by workload class.** Latency-sensitive services on one pool, batch and
-  analytics on another, with taints and tolerations enforcing it. This is the blunt and effective
-  answer, and it is what most mature clusters converge on.
+analytics on another, with taints and tolerations enforcing it. This is the blunt and effective
+answer, and it is what most mature clusters converge on.
 - **Pod anti-affinity** so replicas of the same service are not co-located (which also serves
-  `N-01`).
+`N-01`).
 - **I/O and network limits** where the runtime supports them (`blkio` cgroups, CNI bandwidth
-  plugins).
+plugins).
 - **Dedicated nodes for control-plane-critical workloads** — etcd should never share a disk with
-  anything.
+anything.
 - **Monitor the *victim's* resource efficiency**, not just utilisation: a sudden drop in
-  instructions-per-cycle or a rise in cache-miss rate, with no change in traffic, is the
-  signature of cache contention and is otherwise invisible.
+instructions-per-cycle or a rise in cache-miss rate, with no change in traffic, is the
+signature of cache contention and is otherwise invisible.
 
 ### N-11 · The cluster autoscaler cannot get nodes
 
@@ -524,13 +526,13 @@ configuration. Correlated with something else's activity.
 **Mechanism.** Autoscaling assumes the cloud has capacity. It does not always. Causes:
 
 - **Instance-type capacity unavailable** in that zone. Common for large or specialised instance
-  types (GPU, high-memory) and during a regional incident when everyone is failing over at once —
-  which is precisely when you need it.
+types (GPU, high-memory) and during a regional incident when everyone is failing over at once —
+which is precisely when you need it.
 - **Spot instance reclamation** with no on-demand fallback.
 - **Account quota exhausted**: vCPU quota, address quota, volume quota. These are per-region
-  limits many teams have never checked.
+limits many teams have never checked.
 - **No free IP addresses in the subnet.** Each node and (with some CNIs) each pod consumes one.
-  A /24 subnet holds 251 usable addresses, which is a lot of pods until it is not.
+A /24 subnet holds 251 usable addresses, which is a lot of pods until it is not.
 
 The compounding problem is timing: this fails during a regional failover, which is when
 everybody else is also asking for capacity in the surviving zones.
@@ -538,14 +540,14 @@ everybody else is also asking for capacity in the surviving zones.
 **Prevent.**
 
 - **Diversify instance types** in the node group, so "no `m5.2xlarge`" does not mean "no
-  capacity."
+capacity."
 - **Reserved capacity or capacity reservations** for the baseline you cannot do without.
 - **Monitor quota headroom** as a first-class metric, and request increases *before* they bind —
-  a quota increase can take days.
+a quota increase can take days.
 - **Size subnets generously.** IP exhaustion is painful to fix later, because it means
-  renumbering.
+renumbering.
 - And again: **headroom instead of scaling for the failure case.** Capacity you already have does
-  not require the cloud to agree.
+not require the cloud to agree.
 
 ### N-12 · Cloud API rate limits and quota exhaustion
 
@@ -637,48 +639,62 @@ Those are large and do not cost you reliability.
 
 ## What to take away
 
-1. **Latency scales as `1/(1 − ρ)`.** At 90% utilisation you are already 10× your service time,
+1. **Latency scales as** `1/(1 − ρ)`**.** At 90% utilisation you are already 10× your service time,
+
    and the next 5% doubles it again. The knee is at 70–80%, which is why utilisation targets are
-   set there — that is engineering, not conservatism.
+    set there — that is engineering, not conservatism.
 2. **The headroom question is not "what is our utilisation" but "what is our utilisation after
+
    losing `k` instances."** Surviving one of three zones while staying on the flat part of the
-   curve requires running under 47%. Most plans do not account for this and most teams discover
-   it during their first zone failure.
+    curve requires running under 47%. Most plans do not account for this and most teams discover
+    it during their first zone failure.
 3. **Autoscaling takes 3–5 minutes and is for demand growth, not for surviving failures.**
+
    Anything faster than that needs headroom. Conflating the two is the most expensive mistake in
-   this doc.
+    this doc.
 4. **CPU is the wrong autoscaling signal for most services.** Use in-flight requests for APIs,
+
    consumer lag for consumers, connection count for long-lived-connection servers — and keep CPU
-   as a secondary backstop.
+    as a secondary backstop.
 5. **Scale up fast and scale down slowly.** The costs are not symmetric: scaling up unnecessarily
+
    costs a few instance-minutes, scaling down prematurely costs an incident.
 6. **CFS throttling stops your container completely for up to 87.5 ms per period** while
+
    reporting near-idle CPU. It is the strangest-looking latency failure there is. Measure
-   `throttled_periods / periods`, make the runtime container-aware (`automaxprocs`,
-   `UseContainerSupport`), and consider omitting CPU limits on latency-sensitive services.
+    `throttled_periods / periods`, make the runtime container-aware (`automaxprocs`,
+    `UseContainerSupport`), and consider omitting CPU limits on latency-sensitive services.
 7. **Memory is incompressible**: exceeding the limit is a kill, not a slowdown. Tell the runtime
+
    its limit (`GOMEMLIMIT`, `MaxRAMPercentage`), set `requests == limits` for memory, account for
-   off-heap, and alert at 80% of the limit.
-8. **A pod with no resource specification is `BestEffort` and is evicted first.** Omitting
+    off-heap, and alert at 80% of the limit.
+8. **A pod with no resource specification is** `BestEffort` **and is evicted first.** Omitting
+
    resources because you do not know the values is choosing to be killed first.
 9. **The limits that bite are the ones not on your dashboard**: file descriptors, PIDs, conntrack,
+
    ephemeral ports, inodes, ARP table. conntrack and inodes are node-scoped, so one pod exhausts
-   them for every pod on the node.
+    them for every pod on the node.
 10. **Separate node pools by workload class.** Cache, memory-bandwidth, and disk contention are
+
     invisible to the scheduler, and the blunt fix is the one that works.
 11. **Never let anything share a disk with etcd.**
 12. **Autoscaling assumes the cloud has capacity, and during a regional failover it may not** —
+
     that is exactly when everyone else is asking too. Diversify instance types, reserve baseline
-    capacity, monitor quota headroom, and size subnets generously.
+      capacity, monitor quota headroom, and size subnets generously.
 13. **Scaling the stateless tier pushes load onto the stateful one.** Low CPU with high latency
+
     means the bottleneck is downstream and adding instances makes it worse. Cap `maxReplicas` from
-    what the database can take.
+      what the database can take.
 14. **"Peak" is at least six different numbers** — daily, weekly, seasonal, event, failure-induced,
+
     recovery-induced — with different multiples and different correct mechanisms. Gateline's event
-    peak is 100× and scheduled; Riverbend's recovery peak is 3× and self-inflicted.
+      peak is 100× and scheduled; Riverbend's recovery peak is 3× and self-inflicted.
 15. **Headroom looks identical to waste on a dashboard.** Document it as a named requirement with
+
     its reason, or a cost-reduction programme will remove it and the incidents will start a few
-    weeks later.
+      weeks later.
 
 Next: [13-isolation-cells-regions-and-blast-radius.md](13-isolation-cells-regions-and-blast-radius.md),
 which is about the only structural defence against the failures you did not anticipate: making

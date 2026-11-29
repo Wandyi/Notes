@@ -4,13 +4,11 @@ Twelve failure modes that originate below Kafka's data model: a machine, a disk,
 coordination layer. They are grouped by what you can observe, because during an incident you
 start from the symptom and not from the cause.
 
-
 | Class                                        | The question it answers                                     | Scenarios       |
 | -------------------------------------------- | ----------------------------------------------------------- | --------------- |
 | **A. The broker or its storage is gone**     | Is a replica missing entirely?                              | `B-01` … `B-05` |
 | **B. The broker is running but not healthy** | It is up. Why is it hurting?                                | `B-06` … `B-09` |
 | **C. Cluster coordination has failed**       | It is not one broker; it is the cluster's ability to decide | `B-10` … `B-12` |
-
 
 Three commands decide the class, and they are the first three things to run on any Kafka
 incident. Learn them in this order:
@@ -34,11 +32,7 @@ someone's writes are failing right now.
 
 ---
 
-
-
 ## Class A — the broker or its storage is gone
-
-
 
 ### B-01 · A broker terminated without controlled shutdown
 
@@ -93,17 +87,18 @@ automatic.
 **Prevent.** Three things, in order of how often they are missed:
 
 1. On Kubernetes, `terminationGracePeriodSeconds` must be longer than a controlled shutdown
-  takes. Controlled shutdown time scales with the number of partitions the broker leads; for
-   Riverbend's 140 replicas per broker it is around 20 seconds, so a grace period of 30 seconds
-   is too tight and 120 is comfortable. ⚠️ If the grace period is shorter than the shutdown, the
-   kubelet sends `SIGKILL` and you have converted every routine restart into `B-04`, which costs
-   you an hour instead of a minute.
+
+   takes. Controlled shutdown time scales with the number of partitions the broker leads; for
+    Riverbend's 140 replicas per broker it is around 20 seconds, so a grace period of 30 seconds
+    is too tight and 120 is comfortable. ⚠️ If the grace period is shorter than the shutdown, the
+    kubelet sends `SIGKILL` and you have converted every routine restart into `B-04`, which costs
+    you an hour instead of a minute.
 2. Set `controlled.shutdown.max.retries` (default 3) and `controlled.shutdown.retry.backoff.ms`
-  (default 5,000) so a transient controller hiccup does not abandon the polite path.
+
+   (default 5,000) so a transient controller hiccup does not abandon the polite path.
 3. On spot or preemptible instances, do not run brokers. If you must, consume the termination
-  notice and trigger a controlled shutdown from it.
 
-
+   notice and trigger a controlled shutdown from it.
 
 ### B-02 · A disk fills and log directories go offline
 
@@ -159,13 +154,16 @@ kafka-log-dirs.sh --bootstrap-server $BS --describe --broker-list 1 \
 **Recover.** In descending order of preference:
 
 1. **Reduce retention on the largest topic, temporarily.** This is the fastest lever and the only
-  one that does not move data around a cluster that is already under stress:
-   Space is reclaimed on the next retention check, within five minutes. Remember to put it back,
-   and write down who needs to know that 12 hours of clickstream history no longer exists.
+
+   one that does not move data around a cluster that is already under stress:
+    Space is reclaimed on the next retention check, within five minutes. Remember to put it back,
+    and write down who needs to know that 12 hours of clickstream history no longer exists.
 2. **Move partitions off the full broker** with a reassignment (see doc 13). Slower, and it
-  consumes replication bandwidth you may not have.
+
+   consumes replication bandwidth you may not have.
 3. **Grow the volume.** On gp3 this is online and takes minutes, and it is the right answer if
-  the growth was legitimate rather than a mistake.
+
+   the growth was legitimate rather than a mistake.
 
 ⚠️ Do **not** delete segment files by hand. The broker's in-memory index and the
 `recovery-point-offset-checkpoint` file do not know you did it, and you will turn a disk-space
@@ -271,8 +269,6 @@ common cause of accidental unclean shutdowns in containerised deployments.
 writes 40 MB/s at peak, so 125 MB/s looks generous; it is the recovery case that argues for
 500 MB/s, and it is the case nobody sizes for.
 
-
-
 ### B-05 · A broker died and Kafka did not heal itself
 
 **What you see.** `UnderReplicatedPartitions` has been sitting at 140 for two days. Everything
@@ -334,19 +330,23 @@ a system property.
 that sits beside the cluster and closes the loop this section describes manually:
 
 1. **Monitors.** A metrics reporter runs inside every broker and publishes CPU, disk, and
-  network load, plus per-partition size and leader/replica counts, to a dedicated internal
-   topic. Cruise Control consumes that topic and builds a cluster-wide load model.
+
+   network load, plus per-partition size and leader/replica counts, to a dedicated internal
+    topic. Cruise Control consumes that topic and builds a cluster-wide load model.
 2. **Detects.** An anomaly detector watches the model for broker failure, goal violations (for
-  example, disk usage skewed past a threshold), and slow brokers — the `B-06` pattern, found
-   automatically instead of by a human noticing ISR churn.
+
+   example, disk usage skewed past a threshold), and slow brokers — the `B-06` pattern, found
+    automatically instead of by a human noticing ISR churn.
 3. **Proposes.** Given a prioritized list of **goals** — rack awareness, disk-usage balance,
-  network-capacity balance, leader-replica balance — it computes a plan of partition moves and
-   leadership changes that satisfies the hard goals and does its best on the soft ones. This is
-   the same kind of plan `kafka-reassign-partitions.sh --generate` produces in `B-05`'s recovery
-   steps, but continuously and goal-driven rather than hand-run once.
+
+   network-capacity balance, leader-replica balance — it computes a plan of partition moves and
+    leadership changes that satisfies the hard goals and does its best on the soft ones. This is
+    the same kind of plan `kafka-reassign-partitions.sh --generate` produces in `B-05`'s recovery
+    steps, but continuously and goal-driven rather than hand-run once.
 4. **Executes, throttled.** It applies the plan incrementally under a configured bandwidth cap,
-  the same throttle used by hand in `B-05`'s example, so rebalancing does not itself become an
-   incident on a cluster that is already short a broker.
+
+   the same throttle used by hand in `B-05`'s example, so rebalancing does not itself become an
+    incident on a cluster that is already short a broker.
 
 **Where it changes this section's playbook.** With Cruise Control running in self-healing mode,
 the scenario this section opens with — `UnderReplicatedPartitions` stuck at 140 for two days,
@@ -358,11 +358,7 @@ change how much room the survivors have.
 
 ---
 
-
-
 ## Class B — the broker is running but not healthy
-
-
 
 ### B-06 · A slow disk shows up as ISR churn, not as a disk alert
 
@@ -379,7 +375,6 @@ The diagnostic that separates the possibilities is the **breakdown of produce re
 which Kafka exposes as separate JMX attributes on
 `kafka.network:type=RequestMetrics,request=Produce`:
 
-
 | Attribute             | What it measures                                       | High value means                                  |
 | --------------------- | ------------------------------------------------------ | ------------------------------------------------- |
 | `RequestQueueTimeMs`  | Waiting for a request-handler thread                   | Not enough `num.io.threads`, or handlers blocked  |
@@ -387,7 +382,6 @@ which Kafka exposes as separate JMX attributes on
 | `RemoteTimeMs`        | Waiting for followers to acknowledge (`acks=all` only) | **Replication is the bottleneck, not local disk** |
 | `ResponseQueueTimeMs` | Waiting for a network thread to send the response      | Not enough `num.network.threads`                  |
 | `ResponseSendTimeMs`  | Writing the response to the socket                     | Network saturation or a slow client               |
-
 
 This table is the highest-value diagnostic in Kafka operations, because "produce is slow" has
 five distinguishable causes and this tells you which one in about ten seconds. ⚠️ Note that
@@ -498,14 +492,16 @@ than a reassurance.
 Two fences operate independently:
 
 1. **Broker fencing.** A broker that cannot heartbeat to the controller quorum within
-  `broker.session.timeout.ms` is fenced by the controller *and knows it is fenced*, because
-   fencing is a state in the metadata log it is failing to receive. A fenced broker stops serving
-   produce and fetch requests for partitions it no longer leads.
+
+   `broker.session.timeout.ms` is fenced by the controller *and knows it is fenced*, because
+    fencing is a state in the metadata log it is failing to receive. A fenced broker stops serving
+    produce and fetch requests for partitions it no longer leads.
 2. **Leader epoch validation.** Every produce and fetch request carries the leader epoch the
-  client believes is current. A broker whose epoch is stale rejects the request with
-   `FENCED_LEADER_EPOCH` or `NOT_LEADER_OR_FOLLOWER`, and the client refreshes metadata. So even a
-   broker that has not yet noticed its own fencing cannot accept a write, because the *epoch* in
-   the request will not match what a newly elected leader has established.
+
+   client believes is current. A broker whose epoch is stale rejects the request with
+    `FENCED_LEADER_EPOCH` or `NOT_LEADER_OR_FOLLOWER`, and the client refreshes metadata. So even a
+    broker that has not yet noticed its own fencing cannot accept a write, because the *epoch* in
+    the request will not match what a newly elected leader has established.
 
 The result is that a network partition produces *unavailability* on the isolated side, never
 divergence. This is Kafka choosing consistency over availability for the partition, which is the
@@ -522,11 +518,7 @@ reports which brokers are fenced.
 
 ---
 
-
-
 ## Class C — cluster coordination has failed
-
-
 
 ### B-10 · Controller quorum loss on KRaft
 
@@ -580,12 +572,15 @@ your capacity model predicted, or takes some offline entirely.
 time the partition is created*. Three failure paths lead to replicas sharing a zone:
 
 1. `broker.rack` was never set, so Kafka had no zone information and distributed replicas
-  round-robin by broker id. Two of three replicas landing in one zone is then a matter of luck.
+
+   round-robin by broker id. Two of three replicas landing in one zone is then a matter of luck.
 2. `broker.rack` was set later. Existing partitions keep the placement they were created with —
-  **rack awareness is not retroactive.** New topics are safe, old topics are not, and the old
-   ones are the important ones.
+
+   **rack awareness is not retroactive.** New topics are safe, old topics are not, and the old
+    ones are the important ones.
 3. A manual reassignment specified brokers explicitly and did not respect zones. This is the
-  most common cause, because reassignment plans are written under time pressure.
+
+   most common cause, because reassignment plans are written under time pressure.
 
 For Riverbend, `clickstream.events` deserves separate thought: at RF=2 across three zones, losing
 one zone leaves *some* partitions with a single replica. With `min.insync.replicas=1` writes
@@ -671,34 +666,42 @@ hand-rolled StatefulSets frequently do not.
 
 ---
 
-
-
 ## What to take away
 
 1. **Three commands, in order: unavailable, under-min-ISR, under-replicated.** They are nested,
-  and the first one that returns rows is your severity.
+
+   and the first one that returns rows is your severity.
 2. **Controlled shutdown is a non-event; abrupt termination costs about nine seconds** of
-  unavailability for the partitions that broker led — and an hour of log recovery afterwards.
-   On Kubernetes, the grace period is what decides which one you get.
+
+   unavailability for the partitions that broker led — and an hour of log recovery afterwards.
+    On Kubernetes, the grace period is what decides which one you get.
 3. **Kafka does not self-heal replication.** A cluster running one replica short is a stable
-  state that generates no urgency and tolerates zero further failures. This is the single
-   biggest difference from other distributed stores.
+
+   state that generates no urgency and tolerates zero further failures. This is the single
+    biggest difference from other distributed stores.
 4. **Kafka has no disk admission control.** It writes until the write fails. Riverbend at 78%
-  full has room for exactly one of: a retention increase, a broker replacement, or a compaction
-   backlog.
+
+   full has room for exactly one of: a retention increase, a broker replacement, or a compaction
+    backlog.
 5. **Break produce latency down by stage.** `LocalTimeMs` means local storage, `RemoteTimeMs`
-  means replication, `RequestQueueTimeMs` means thread starvation. One JMX bean distinguishes
-   five different incidents.
+
+   means replication, `RequestQueueTimeMs` means thread starvation. One JMX bean distinguishes
+    five different incidents.
 6. **A large heap makes Kafka slower, not faster.** Six GiB and leave the rest to page cache; a
-  long garbage-collection pause gets the broker fenced as if it had died.
+
+   long garbage-collection pause gets the broker fenced as if it had died.
 7. **Kafka cannot split-brain** while `unclean.leader.election.enable=false`, and the mechanism is
-  broker fencing plus leader-epoch validation — not luck and not timing.
+
+   broker fencing plus leader-epoch validation — not luck and not timing.
 8. **Controller quorum loss is the deceptive one.** Traffic flows, dashboards are green, and the
-  cluster has lost the ability to respond to any subsequent failure.
+
+   cluster has lost the ability to respond to any subsequent failure.
 9. **Rack awareness is not retroactive.** Setting `broker.rack` protects topics created
-  afterwards and does nothing for the ones you already have.
+
+   afterwards and does nothing for the ones you already have.
 10. **Gate every rolling restart on** `UnderReplicatedPartitions == 0`**,** and make the gate abort
-  rather than time out and proceed.
+
+    rather than time out and proceed.
 
 Next: [02-replication-isr-and-durability.md](02-replication-isr-and-durability.md), which takes
 the storage-and-broker failures above and asks the question this doc deferred — under which

@@ -17,11 +17,11 @@ Some of those places are components. Most of them are not. They are:
 
 - The *arrows* between components — a timeout, a retry policy, a connection pool.
 - The *shared resources* underneath components that the diagram does not draw — the same thread
-  pool, the same NAT gateway, the same rack, the same deployment pipeline.
+pool, the same NAT gateway, the same rack, the same deployment pipeline.
 - The *control systems* that decide what the components do — the service registry, the
-  configuration service, the feature-flag system, the autoscaler.
+configuration service, the feature-flag system, the autoscaler.
 - The *assumptions* the design encoded — that this dependency is fast, that this cache is warm,
-  that these two failures are independent.
+that these two failures are independent.
 
 This doc builds the vocabulary for talking about all four precisely. Everything after it uses
 these words without redefining them.
@@ -38,7 +38,7 @@ whether:
 1. The request never arrived, and no payment was taken.
 2. The request arrived, `payment-service` charged the card, and the response was lost.
 3. The request arrived, `payment-service` is still working on it, and it will charge the card in
-   another two seconds — after `checkout-api` has already given up and told the customer the
+  another two seconds — after `checkout-api` has already given up and told the customer the
    purchase failed.
 
 This is called **partial failure**, and it is the defining property of a distributed system: *you
@@ -142,19 +142,21 @@ same time — things whose failures are caused by the same event.
 
 Real failure domains in a typical cloud deployment, from smallest to largest:
 
-| Domain | What shares it | What takes it out |
-|---|---|---|
-| Process | One container | OOMKill, panic, deadlock |
-| Pod | Containers in a pod | Node pressure, eviction |
-| Node | All pods on one VM | Kernel panic, hardware failure, node drain |
-| Rack / placement group | Nodes sharing a top-of-rack switch or power | Switch failure, PDU failure |
-| Availability zone | Everything in one data centre | Power, cooling, network partition, fibre cut |
-| Region | All zones in a geography | Rare; usually a control-plane or DNS event, not physical |
-| Cell / shard | A slice of users or tenants | A poison request, a hot tenant, a bad shard config |
-| Deployment unit | Every instance running the same build | A bad deploy |
-| Configuration scope | Every instance reading the same config | A bad config push |
-| Dependency | Every caller of one service | That service's outage |
-| Account / quota | Everything under one cloud account or quota | Hitting an API rate limit or a service quota |
+
+| Domain                 | What shares it                              | What takes it out                                        |
+| ---------------------- | ------------------------------------------- | -------------------------------------------------------- |
+| Process                | One container                               | OOMKill, panic, deadlock                                 |
+| Pod                    | Containers in a pod                         | Node pressure, eviction                                  |
+| Node                   | All pods on one VM                          | Kernel panic, hardware failure, node drain               |
+| Rack / placement group | Nodes sharing a top-of-rack switch or power | Switch failure, PDU failure                              |
+| Availability zone      | Everything in one data centre               | Power, cooling, network partition, fibre cut             |
+| Region                 | All zones in a geography                    | Rare; usually a control-plane or DNS event, not physical |
+| Cell / shard           | A slice of users or tenants                 | A poison request, a hot tenant, a bad shard config       |
+| Deployment unit        | Every instance running the same build       | A bad deploy                                             |
+| Configuration scope    | Every instance reading the same config      | A bad config push                                        |
+| Dependency             | Every caller of one service                 | That service's outage                                    |
+| Account / quota        | Everything under one cloud account or quota | Hitting an API rate limit or a service quota             |
+
 
 Notice that the bottom five are not physical. They are the ones people forget, and they are the
 ones that cause the multi-hour outages. Your three availability zones give you nothing against a
@@ -169,11 +171,11 @@ availability zones, and within each region the user base is split into 16 cells.
 
 - One pod dies: blast radius ≈ 0, other pods absorb it.
 - One AZ fails: one ninth of capacity, but if you provision N+1 per region, blast radius is
-  elevated latency, not errors. ~0% of users see an error, 33% of one region's traffic re-routes.
+elevated latency, not errors. ~0% of users see an error, 33% of one region's traffic re-routes.
 - One cell fails: 1/16 of one region ≈ 2% of users, but **100% affected for those users.**
 - A bad deploy rolled to all cells: **100% of users.**
 - A bad config push read by every service: **100% of users, in under a minute, with no bad code
-  deployed anywhere.**
+deployed anywhere.**
 
 That last line is the point of doc 11. Configuration propagates faster than code and is reviewed
 less, which makes it the highest-blast-radius change mechanism most organisations have.
@@ -203,18 +205,18 @@ This is the most important arithmetic in the doc, because **every real system ha
 almost every capacity plan assumes independence.** Where does correlation come from?
 
 - **Same code.** All replicas hit the same null-pointer bug on the same malformed input. This is
-  why a poison request can take down an entire fleet in seconds while every host is healthy —
-  see `F-07`.
+why a poison request can take down an entire fleet in seconds while every host is healthy —
+see `F-07`.
 - **Same config.** All replicas read the same feature flag, and it was flipped wrong.
 - **Same dependency.** All replicas call the same database, whose failover took 40 seconds.
 - **Same load.** All replicas receive the same traffic spike, so they saturate simultaneously —
-  and worse, as each one dies its load moves to the survivors, which accelerates the rest. This
-  is the load-redistribution death spiral of `F-03`.
+and worse, as each one dies its load moves to the survivors, which accelerates the rest. This
+is the load-redistribution death spiral of `F-03`.
 - **Same time.** All replicas started at the same moment, so their TTLs expire at the same
-  moment, so their caches all miss at the same moment (`C-01`), so their certificates expire at
-  the same moment, so their tokens refresh at the same moment.
+moment, so their caches all miss at the same moment (`C-01`), so their certificates expire at
+the same moment, so their tokens refresh at the same moment.
 - **Same physical substrate.** All three "zones" of your managed database are in one building
-  because of a placement setting nobody checked.
+because of a placement setting nobody checked.
 
 A useful habit in review: for every redundant component, ask **"name the failure that takes out
 all of them at once."** There is always one. Sometimes it is acceptable. It is never absent, and
@@ -230,21 +232,21 @@ failures.
 Concrete examples, all of which have caused real multi-hour outages:
 
 - A node whose disk is failing: 95% of I/O completes in 2 ms, 5% takes 30 seconds. Health checks
-  read a small file and pass. Throughput through that node drops 20× and it stays in the load
-  balancer pool.
+read a small file and pass. Throughput through that node drops 20× and it stays in the load
+balancer pool.
 - A network path that drops 3% of packets in one direction only. TCP retransmits, so nothing
-  errors; p50 latency is unchanged and p99 goes from 40 ms to 3 seconds.
+errors; p50 latency is unchanged and p99 goes from 40 ms to 3 seconds.
 - A database replica that is up, accepting connections, and 45 minutes behind. Every query
-  succeeds and returns stale data. This is a *correctness* failure presenting as full health
-  (`S-06`).
+succeeds and returns stale data. This is a *correctness* failure presenting as full health
+(`S-06`).
 - A service instance that responds instantly with HTTP 200 and an empty body because its
-  downstream cache client failed to initialise. Fastest instance in the pool, so least-request
-  load balancing sends it **more** traffic. The load balancer actively routes toward the broken
-  host. Doc 05 (`D-04`) covers this; it is nicknamed the black-hole instance and it is the reason
-  "fast" must never be the only health signal.
+downstream cache client failed to initialise. Fastest instance in the pool, so least-request
+load balancing sends it **more** traffic. The load balancer actively routes toward the broken
+host. Doc 05 (`D-04`) covers this; it is nicknamed the black-hole instance and it is the reason
+"fast" must never be the only health signal.
 - An availability zone whose network is degraded but not partitioned. Cross-zone calls are slow;
-  intra-zone calls are fine. Every zone reports healthy. Whether you see the problem depends
-  entirely on which zone your client is in.
+intra-zone calls are fine. Every zone reports healthy. Whether you see the problem depends
+entirely on which zone your client is in.
 
 The defining property of a gray failure is **differential observability**: the system's own view
 of its health disagrees with the users' view. Your dashboard is green because your dashboard
@@ -265,13 +267,15 @@ Double-charged card. An order acknowledged and never created. A seat sold twice.
 error rate is zero, latency is fine, dashboards are green, and you learn about it from customer
 support, a reconciliation job, or a regulator.
 
-| | Availability failure | Correctness failure |
-|---|---|---|
-| How you find out | Alert, in seconds | Reconciliation or a complaint, in hours to weeks |
-| Cost of one occurrence | One annoyed user, one retry | Money, trust, sometimes a legal obligation |
-| Blast radius over time | Stops when you fix it | Keeps growing; already-written bad data persists |
-| Repair | Restart, fail over, scale up | Find every affected record, decide what the truth was, correct it |
-| Right default | Fail fast, retry, degrade | **Refuse to proceed** |
+
+|                        | Availability failure         | Correctness failure                                               |
+| ---------------------- | ---------------------------- | ----------------------------------------------------------------- |
+| How you find out       | Alert, in seconds            | Reconciliation or a complaint, in hours to weeks                  |
+| Cost of one occurrence | One annoyed user, one retry  | Money, trust, sometimes a legal obligation                        |
+| Blast radius over time | Stops when you fix it        | Keeps growing; already-written bad data persists                  |
+| Repair                 | Restart, fail over, scale up | Find every affected record, decide what the truth was, correct it |
+| Right default          | Fail fast, retry, degrade    | **Refuse to proceed**                                             |
+
 
 The design rule that falls out of this table, and it is the philosophy running through the whole
 collection: **when you must choose, convert a possible correctness failure into a certain
@@ -281,7 +285,7 @@ sell the same seat twice. An error is recoverable by a retry. A wrong answer tha
 committed to a database and emailed to a customer is a project.
 
 This is the same principle as the Kafka collection's "turn silent failures into loud ones" (see
-[`../Kafka/README.md`](../Kafka/README.md)), and it is why `NotEnoughReplicasException` is
+`[../Kafka/README.md](../Kafka/README.md)`), and it is why `NotEnoughReplicasException` is
 described there as good news.
 
 The exception — and it is a real one, not a hedge — is when the data is inherently approximate.
@@ -324,17 +328,19 @@ was one third of capacity; the outcome was total.
 Three rules follow, and they are the ones this collection will keep coming back to:
 
 1. **The data plane must survive the control plane being gone.** Cache configuration on local
-   disk. Serve stale service-discovery data rather than an empty list. Never treat "I cannot
+  disk. Serve stale service-discovery data rather than an empty list. Never treat "I cannot
    reach the registry" as "there are no healthy backends" — that inversion is `D-05` and it turns
    a control-plane blip into a total outage.
 2. **Control-plane recovery must be rate-limited.** When it comes back, everything reconnects at
-   once. Jittered reconnect, connection rate limits, and admission control on the control plane
+  once. Jittered reconnect, connection rate limits, and admission control on the control plane
    itself. This is the "recovery stampede" and it is why some incidents have two outages in them.
 3. **Pre-provision for the failure you plan to survive.** Static stability in its stronger form:
-   if your plan for losing an AZ is "the autoscaler adds capacity in the other two", your plan
+  if your plan for losing an AZ is "the autoscaler adds capacity in the other two", your plan
    depends on the control plane and the cloud provider's capacity at the exact moment both are
    stressed. Running N+1 instead means the failover requires no action from anything. It costs
    more. It works.
+
+
 
 ## Fail-open, fail-closed, fail-static
 
@@ -343,30 +349,32 @@ decide anyway. There are three postures, and choosing between them is a per-depe
 that must be made deliberately.
 
 - **Fail-closed** (also called fail-safe or fail-secure): deny. If the authorisation service is
-  unreachable, reject the request. Correct for anything security- or money-related; it converts
-  a possible correctness failure into a certain availability failure, which is the rule above.
+unreachable, reject the request. Correct for anything security- or money-related; it converts
+a possible correctness failure into a certain availability failure, which is the rule above.
 - **Fail-open**: allow. If the rate-limiter service is unreachable, let the request through.
-  Correct for protective mechanisms whose failure should not itself be an outage — but note the
-  danger: a fail-open rate limiter that fails during a traffic spike removes your protection at
-  precisely the moment it was needed.
+Correct for protective mechanisms whose failure should not itself be an outage — but note the
+danger: a fail-open rate limiter that fails during a traffic spike removes your protection at
+precisely the moment it was needed.
 - **Fail-static**: keep using the last known good answer. If the config service is unreachable,
-  use the config you already have. Usually the best of the three, and it is available far more
-  often than people realise, because it just requires caching the last successful response.
+use the config you already have. Usually the best of the three, and it is available far more
+often than people realise, because it just requires caching the last successful response.
 
 The judgement is per-dependency, and getting it wrong in either direction is a documented
 outage class:
 
-| Dependency | Posture | Why |
-|---|---|---|
-| AuthN / AuthZ | Fail-closed | An unauthenticated request served is unrecoverable |
-| Payment authorisation | Fail-closed | Never ship goods on an unverified charge |
-| Inventory check | Fail-closed | Overselling is a correctness failure |
-| Feature flags | **Fail-static**, with a compiled-in default | Both fail-open and fail-closed are wrong; you want the last known value |
-| Service discovery | **Fail-static** | Empty list means total outage (`D-05`) |
-| Rate limiting | Fail-open, with a local fallback limiter | Do not make the protection the outage — but keep a per-instance limit so you are not fully unprotected |
-| Recommendations | Fail-open (omit the section) | Soft dependency by definition |
-| Fraud scoring | Fail-closed above a value threshold, fail-open below | The cost of being wrong scales with transaction size |
-| Audit logging | Fail-closed if regulated, otherwise buffer to disk | "We cannot log it" often legally means "we cannot do it" |
+
+| Dependency            | Posture                                              | Why                                                                                                    |
+| --------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| AuthN / AuthZ         | Fail-closed                                          | An unauthenticated request served is unrecoverable                                                     |
+| Payment authorisation | Fail-closed                                          | Never ship goods on an unverified charge                                                               |
+| Inventory check       | Fail-closed                                          | Overselling is a correctness failure                                                                   |
+| Feature flags         | **Fail-static**, with a compiled-in default          | Both fail-open and fail-closed are wrong; you want the last known value                                |
+| Service discovery     | **Fail-static**                                      | Empty list means total outage (`D-05`)                                                                 |
+| Rate limiting         | Fail-open, with a local fallback limiter             | Do not make the protection the outage — but keep a per-instance limit so you are not fully unprotected |
+| Recommendations       | Fail-open (omit the section)                         | Soft dependency by definition                                                                          |
+| Fraud scoring         | Fail-closed above a value threshold, fail-open below | The cost of being wrong scales with transaction size                                                   |
+| Audit logging         | Fail-closed if regulated, otherwise buffer to disk   | "We cannot log it" often legally means "we cannot do it"                                               |
+
 
 That fraud row is worth pausing on, because it is the general pattern: **the right posture often
 depends on the request, not only on the dependency.** Gateline fails closed on seat reservation
@@ -405,21 +413,25 @@ flowchart TB
     Ctl --> State
 ```
 
-| Class | The question it answers | Signature symptom | Typical remedy shape |
-|---|---|---|---|
-| **E** Edge and request path | Can the request reach a healthy instance at all? | Errors before any of your code runs; regional or ISP-specific | Redundant resolution and routing, health-aware failover, static fallbacks |
-| **R** Synchronous RPC | Does a slow dependency become my outage? | My latency equals my slowest dependency's latency; thread or connection exhaustion | Timeouts tied to a budget, bounded retries, isolated pools |
-| **P** Resilience patterns | Did my protection become the problem? | Breaker stuck open after recovery; shedding good traffic; limiter rejecting at 10% load | Correct the pattern's own parameters; half-open probes; per-class limits |
-| **F** Feedback loops | Why is it not recovering now that the trigger is gone? | Removing the cause does not fix it; recovery requires reducing load below the original level | Break the loop: shed, drain, cold-start with reduced traffic |
-| **D** Discovery and control plane | Do my instances know where to send traffic, and is that knowledge true? | Traffic to dead hosts, or no traffic anywhere; healthy hosts idle | Fail-static caches, health checks that test the real path, rate-limited recovery |
-| **S** Storage and data layer | Is the data available, current, and evenly distributed? | One shard hot; replication lag; pool exhaustion; failover write loss | Shard key design, read-your-writes routing, pool sizing from Little's law |
-| **T** Transactions and sagas | Did this multi-step operation complete, or half-complete? | Records that exist in one system and not another; double charges | Outbox, idempotency keys, explicit state machines, compensations |
-| **C** Caching | Is the cache absorbing load or has it become load-bearing? | Origin sees 100× traffic after a cache event; stale data served confidently | Request coalescing, jittered TTL, negative caching, capacity to run cold |
-| **Q** Queues and async | Is work being processed, and can I tell? | Growing lag with zero errors; DLQ filling; ordering violated | Lag SLOs, poison handling, consumer scaling, end-to-end tracing across the queue |
-| **L** Locks, leaders, time | Are two things doing the job of one? | Duplicate side effects; split brain; expiry logic wrong by hours | Fencing tokens, leases with fencing, monotonic clocks, quorum |
-| **G** Change | Did we do this to ourselves? | Onset coincides with a deploy, flag flip, or config push | Progressive rollout, automated rollback, config as code, expand-contract migration |
-| **N** Capacity | Do we have enough, and can we get more in time? | Saturation metrics rising ahead of latency; scale-up slower than failure | Headroom, scaling on the right signal, pre-warmed pools, correct limits |
-| **I** Isolation | Does one tenant's or one cell's problem reach everyone? | Blast radius far larger than the fault | Cells, shuffle sharding, per-tenant quotas, region independence |
+
+
+
+| Class                             | The question it answers                                                 | Signature symptom                                                                            | Typical remedy shape                                                               |
+| --------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| **E** Edge and request path       | Can the request reach a healthy instance at all?                        | Errors before any of your code runs; regional or ISP-specific                                | Redundant resolution and routing, health-aware failover, static fallbacks          |
+| **R** Synchronous RPC             | Does a slow dependency become my outage?                                | My latency equals my slowest dependency's latency; thread or connection exhaustion           | Timeouts tied to a budget, bounded retries, isolated pools                         |
+| **P** Resilience patterns         | Did my protection become the problem?                                   | Breaker stuck open after recovery; shedding good traffic; limiter rejecting at 10% load      | Correct the pattern's own parameters; half-open probes; per-class limits           |
+| **F** Feedback loops              | Why is it not recovering now that the trigger is gone?                  | Removing the cause does not fix it; recovery requires reducing load below the original level | Break the loop: shed, drain, cold-start with reduced traffic                       |
+| **D** Discovery and control plane | Do my instances know where to send traffic, and is that knowledge true? | Traffic to dead hosts, or no traffic anywhere; healthy hosts idle                            | Fail-static caches, health checks that test the real path, rate-limited recovery   |
+| **S** Storage and data layer      | Is the data available, current, and evenly distributed?                 | One shard hot; replication lag; pool exhaustion; failover write loss                         | Shard key design, read-your-writes routing, pool sizing from Little's law          |
+| **T** Transactions and sagas      | Did this multi-step operation complete, or half-complete?               | Records that exist in one system and not another; double charges                             | Outbox, idempotency keys, explicit state machines, compensations                   |
+| **C** Caching                     | Is the cache absorbing load or has it become load-bearing?              | Origin sees 100× traffic after a cache event; stale data served confidently                  | Request coalescing, jittered TTL, negative caching, capacity to run cold           |
+| **Q** Queues and async            | Is work being processed, and can I tell?                                | Growing lag with zero errors; DLQ filling; ordering violated                                 | Lag SLOs, poison handling, consumer scaling, end-to-end tracing across the queue   |
+| **L** Locks, leaders, time        | Are two things doing the job of one?                                    | Duplicate side effects; split brain; expiry logic wrong by hours                             | Fencing tokens, leases with fencing, monotonic clocks, quorum                      |
+| **G** Change                      | Did we do this to ourselves?                                            | Onset coincides with a deploy, flag flip, or config push                                     | Progressive rollout, automated rollback, config as code, expand-contract migration |
+| **N** Capacity                    | Do we have enough, and can we get more in time?                         | Saturation metrics rising ahead of latency; scale-up slower than failure                     | Headroom, scaling on the right signal, pre-warmed pools, correct limits            |
+| **I** Isolation                   | Does one tenant's or one cell's problem reach everyone?                 | Blast radius far larger than the fault                                                       | Cells, shuffle sharding, per-tenant quotas, region independence                    |
+
 
 When you are handed an incident, working out which class you are in is the first useful act,
 because each class has a different *first question*:
@@ -437,6 +449,8 @@ because each class has a different *first question*:
 - **G**: What changed in the last 60 minutes? (Ask this *first*, always — see doc 11.)
 - **N**: What is saturated, and how long does more capacity take to arrive?
 - **I**: What is the affected set, and does it match a boundary we designed?
+
+
 
 ## A worked classification
 
@@ -491,41 +505,41 @@ incident `RB-1` in doc 16.
 ## What to take away
 
 1. **A point of failure is a place where one thing going wrong changes user-visible behaviour** —
-   and most of those places are arrows, shared resources, control systems, and assumptions, not
+  and most of those places are arrows, shared resources, control systems, and assumptions, not
    boxes on the diagram. Listing components misses the ones that cause outages.
 2. **Partial failure is the irreducible property.** You can learn that a call failed; you can
-   never reliably learn whether it took effect. Design so that the answer does not matter
+  never reliably learn whether it took effect. Design so that the answer does not matter
    (idempotency) or is explicitly represented (a `PENDING` state), never so that you need to
    know.
 3. **Availability multiplies down a serial path.** Ten hard dependencies at 99.9% each give you
-   99.0%. Dependency depth is itself a point of failure, and removing a hop often beats hardening
+  99.0%. Dependency depth is itself a point of failure, and removing a hop often beats hardening
    one.
 4. **Graceful degradation is arithmetic.** Converting 27 of 30 dependencies from hard to soft
-   took a service from 97.0% to 99.7% with no other change. Classifying each dependency as hard
+  took a service from 97.0% to 99.7% with no other change. Classifying each dependency as hard
    or soft is the highest-leverage reliability decision in a design.
 5. **A dependency is only soft if it is soft in the thread pool, not just in the exception
-   handler.** The test is: if it hangs entirely, does my throughput change?
+  handler.** The test is: if it hangs entirely, does my throughput change?
 6. **Redundancy helps only against independent failures, and the correlation term dominates.**
-   Two replicas that fail together 80% of the time give 99.2%, not 99.99%. For every redundant
+  Two replicas that fail together 80% of the time give 99.2%, not 99.99%. For every redundant
    component, be able to name the failure that takes out all of them at once.
 7. **Your real failure domains include deployment, configuration, and dependency** — which are
-   not physical and therefore span every physical boundary you paid for. Three AZs give you
+  not physical and therefore span every physical boundary you paid for. Three AZs give you
    nothing against one bad config push.
 8. **Gray failures defeat every automated mechanism you have**, because those mechanisms detect
-   binary failure. The defence is to measure health from the client's point of view, not the
+  binary failure. The defence is to measure health from the client's point of view, not the
    component's.
 9. **Availability failures and correctness failures need opposite treatment.** When you must
-   choose, convert a possible correctness failure into a certain availability failure — unless
+  choose, convert a possible correctness failure into a certain availability failure — unless
    the data is genuinely approximate, in which case say so explicitly and write it down.
 10. **The control plane is the largest hidden point of failure**, and it fails at the worst
-    moment because control-plane load spikes during data-plane incidents. Build the data plane to
+  moment because control-plane load spikes during data-plane incidents. Build the data plane to
     survive without it (fail-static), and rate-limit its recovery.
 11. **Fail-open, fail-closed, and fail-static are a per-dependency and sometimes per-request
-    decision.** The default for configuration and discovery is fail-static; the default for money
+  decision.** The default for configuration and discovery is fail-static; the default for money
     and identity is fail-closed; and an empty service-discovery result must never be interpreted
     as "no healthy backends."
 12. **The trigger and the duration of an outage are usually different classes.** The trigger is
-    most often a change (`G`); the duration is most often a feedback loop (`F`). Fixing only the
+  most often a change (`G`); the duration is most often a feedback loop (`F`). Fixing only the
     trigger leaves the next incident the same length.
 
 Next: [01-the-request-path-and-where-it-breaks.md](01-the-request-path-and-where-it-breaks.md),

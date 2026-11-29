@@ -118,11 +118,11 @@ The largest and least reversible choice. The escape route question matters most 
 write ceiling, and treat anything derived as replaceable.*
 
 - If your dominant access is "everything for one key", a KV or wide-column store is right and a
-  relational database will work until it does not.
+relational database will work until it does not.
 - If your dominant access is "arbitrary queries over related data", relational is right and
-  denormalising into a KV store will cost you more than the write ceiling would have.
+denormalising into a KV store will cost you more than the write ceiling would have.
 - **A search index or an OLAP store is never a source of truth.** It is an artefact rebuildable
-  from something else, and if it is not, you have a Corridor `CD-2` waiting to happen.
+from something else, and if it is not, you have a Corridor `CD-2` waiting to happen.
 
 The Waypoint contrast (doc 19) is the clearest illustration: 750,000 location writes/s on
 Cassandra *and* 290 trip writes/s on a relational store, in the same system, because they have
@@ -319,12 +319,15 @@ choices above should be made *against* it, not instead of it.
 
 1. **Progressive deployment with automated rollback** (doc 11). The most common cause, bounded.
 2. **Timeouts derived from p99, retry budgets, and bulkheads** (docs 02, 03). The most common
+
    amplifier, bounded.
 3. **The async monitoring set — age of oldest, DLQ depth, drain rate** (doc 09). The longest
+
    outages, made visible.
 4. **Reconciliation on every pair of systems that must agree** (doc 07). The only detector for
+
    correctness failures.
-5. **`N − k` headroom and load shedding** (docs 03, 12). Overload, bounded.
+5. `N − k` **headroom and load shedding** (docs 03, 12). Overload, bounded.
 6. **Freshness SLOs on every derived artefact** (doc 20). Silent staleness, made visible.
 7. **Cells** (doc 13). Everything else, bounded.
 8. **A second region.** Latency, residency, and genuine disaster recovery — a different argument.
@@ -335,42 +338,57 @@ Items 1–4 are mostly configuration and discipline and cost very little. Items 
 ## What to take away
 
 1. **Every technology choice trades one failure profile for another.** Ask what it makes
+
    impossible, what can now break, what its worst day costs, and what the escape route is.
 2. **Establish the null option first.** Solving a problem you will not have for two years with a
+
    technology whose failure modes you will have next week is the most common architecture error.
 3. **Service granularity dominates every other choice**, because most of this collection's
+
    failure classes exist only because there is a network between two pieces of code. Fewer than
-   three "yes" answers to the boundary test means merging is the right move.
+    three "yes" answers to the boundary test means merging is the right move.
 4. **gRPC gives you deadline propagation for free and breaks L4 load balancing.** Both are
+
    large; the second surprises everyone.
 5. **A GraphQL endpoint without depth limits, complexity budgets, and persisted queries is an
+
    unbounded-cost endpoint with the caller holding the pen.**
 6. **Choose a datastore by access pattern, verify by write ceiling, and treat anything derived as
+
    replaceable.** A search index or an OLAP store is never a source of truth. Two workloads with
-   different access patterns need two stores — one store for both fits neither.
+    different access patterns need two stores — one store for both fits neither.
 7. **Layer caches rather than choosing one**: local at 1 s, shared, CDN. And keep "cache Redis"
+
    and "data Redis" in separate clusters with opposite configurations.
 8. **Ask whether you need replay or just "rebuildable from the source of truth."** They are
+
    different requirements and the second is usually cheaper — which makes a managed queue a
-   better fit than Kafka for a lot of systems that chose Kafka.
+    better fit than Kafka for a lot of systems that chose Kafka.
 9. **Idempotency beats partitioning beats a conditional database update beats a lock service.**
+
    Every step down that list adds a dependency; the conditional update replaces a lock service
-   for most singleton work and costs nothing.
+    for most singleton work and costs nothing.
 10. **Hand-rolling durable saga execution is a six-month project that looks like a two-week one.**
+
     Past two or three such flows, buy it.
 11. **Each concurrent serverless invocation has its own connection pool.** A connection proxy is
+
     mandatory, not optional.
 12. **Tail-based trace sampling is the difference between having traces when it matters and
+
     having them for the boring case.** And metric cardinality is the thing that takes down the
-    observability stack and blinds you everywhere at once.
+      observability stack and blinds you everywhere at once.
 13. **The same concern has different right answers for different system shapes.** Gateline
+
     disables autoscaling; Lumen depends on it. Waypoint runs two consistency models in one
-    request. There is no stack, only a stack for a workload.
+      request. There is no stack, only a stack for a workload.
 14. **A boring technology your team can debug at 3 a.m. beats a better one they cannot.**
+
     Benchmarks measure the good day.
 15. **Do the cheap things first**: progressive deployment, timeouts and budgets, async
+
     monitoring, reconciliation. They cost configuration and discipline. Cells and second regions
-    are projects, and most organisations attempt them in the wrong order.
+      are projects, and most organisations attempt them in the wrong order.
 
 Next: [23-staff-interview-questions.md](23-staff-interview-questions.md), a question bank that
 uses everything in this collection, with model answers and the follow-ups a strong answer

@@ -83,24 +83,24 @@ flowchart TB
 What cells give you that nothing else does:
 
 - **A bounded blast radius for any failure**, including ones you did not anticipate. A cell of
-  1/16 means any single-cell failure affects 6.25% of users, whatever its cause.
+1/16 means any single-cell failure affects 6.25% of users, whatever its cause.
 - **A bounded deploy blast radius.** Roll to one cell, watch, proceed. This converts the
-  deployment failure domain — the one that spans everything — into a bounded one, which is the
-  single largest benefit.
+deployment failure domain — the one that spans everything — into a bounded one, which is the
+single largest benefit.
 - **A known unit of scale.** You scale by adding cells, not by making a cell bigger, so the
-  performance characteristics of a cell stay constant and known.
+performance characteristics of a cell stay constant and known.
 - **Testable capacity.** You load-test one cell to destruction and know exactly what a cell can
-  take.
+take.
 - **Isolation of poison inputs.** A request that crashes the fleet (`F-07`) crashes one cell.
 
 What they cost:
 
 - **Duplicated fixed overhead** per cell: minimum replica counts, database instances, cache
-  clusters. With 16 cells and a 3-node minimum per component, you are running 48 of everything.
+clusters. With 16 cells and a 3-node minimum per component, you are running 48 of everything.
 - **Worse cache hit rates**: 16 caches each holding 1/16 of the traffic have lower hit rates than
-  one cache holding all of it, because the long tail of keys gets fewer hits per cache.
+one cache holding all of it, because the long tail of keys gets fewer hits per cache.
 - **More operational surface**: 16 of everything to monitor, patch, and reason about. This is the
-  cost that actually bites, and it is why cells only make sense with strong automation.
+cost that actually bites, and it is why cells only make sense with strong automation.
 - **Cross-cell operations become hard** (`I-05`).
 
 ### I-01 · The cell boundary that leaks
@@ -110,14 +110,14 @@ What they cost:
 **Mechanism.** Something is shared. The usual culprits, in descending order of frequency:
 
 - **A shared database** for one "small" thing — a user-to-cell mapping, a configuration table, a
-  global sequence.
+global sequence.
 - **A shared cache** because someone wanted better hit rates.
 - **A shared identity or auth service**, because "everyone needs auth" — which is exactly the
-  argument for why it must not be shared.
+argument for why it must not be shared.
 - **A shared feature-flag or config service** (`G-06`).
 - **Shared infrastructure underneath**: the same node pool, the same NAT gateway, the same subnet.
 - **A shared observability pipeline**, which does not affect users but blinds you across all
-  cells at once.
+cells at once.
 
 **Prevent.** A written, enforced rule: **a cell may not depend on anything outside itself except
 the cell router and genuinely global, statically-stable services.** Enforce it at the network
@@ -141,19 +141,19 @@ shared component with 100% blast radius — which is exactly what cells were sup
 the system:
 
 - **It does one thing**: look up a user's cell and forward. No business logic, no enrichment, no
-  authentication decisions.
+authentication decisions.
 - **Its mapping is essentially static.** Users move between cells rarely and deliberately. The
-  mapping can therefore be cached everywhere, for a long time, and served from a read-only
-  replica or even a static file distributed to edge locations.
+mapping can therefore be cached everywhere, for a long time, and served from a read-only
+replica or even a static file distributed to edge locations.
 - **It fails static**: if the mapping store is unreachable, use the cached mapping. If a user is
-  unknown, use a deterministic default (`hash(user_id) % n_cells`) rather than failing.
+unknown, use a deterministic default (`hash(user_id) % n_cells`) rather than failing.
 - **It is deployed on a different, slower schedule** than everything else, with the highest
-  scrutiny.
+scrutiny.
 - **Cell assignment can be pushed to the client** where possible — a mobile app or a cookie that
-  remembers the cell endpoint means the router is not in the steady-state path at all, only on
-  first contact. This is the strongest version, and it is what several large systems do.
+remembers the cell endpoint means the router is not in the steady-state path at all, only on
+first contact. This is the strongest version, and it is what several large systems do.
 - **DNS-per-cell** as a fallback path: `cell-7.api.example.com` resolvable directly, so a router
-  outage can be bypassed by clients that know their cell.
+outage can be bypassed by clients that know their cell.
 
 ### I-03 · Cells sized wrong
 
@@ -212,9 +212,9 @@ two workers go down.
 
 - Customers assigned to **neither** of those two workers: completely unaffected.
 - Customers assigned to **one** of them: their other worker still works. With retries or
-  client-side failover, they are fine.
+client-side failover, they are fine.
 - Customers assigned to **both**: fully affected. That is 1 combination out of 28, so **3.6% of
-  customers**.
+customers**.
 
 With 8 workers and 2 each, one poison customer fully affects 3.6% of the population instead of
 the 25% that a simple 1-in-4 partition would give. And the effect improves rapidly with more
@@ -235,12 +235,15 @@ one.**
 The requirements for shuffle sharding to work:
 
 1. **The customer must tolerate partial capacity.** If 1 of their 2 workers is down, they must
+
    still function (at reduced throughput). This means the client must retry to another worker,
-   which means the workers must be interchangeable — so this works well for stateless request
-   handling and poorly for stateful sharded data.
+    which means the workers must be interchangeable — so this works well for stateless request
+    handling and poorly for stateful sharded data.
 2. **The assignment must be stable**, so a customer's shard does not change (which would spread
+
    their poison around).
 3. **You need enough workers** for the combinatorics to work. With 4 workers and 2 each there are
+
    only 6 combinations, and the benefit is small.
 
 This is the technique behind AWS Route 53's and several other large multi-tenant services'
@@ -259,18 +262,18 @@ comment by a user in cell 2 on a post by a user in cell 9.
 asynchronously:
 
 - **Partition by the entity most operations are about.** For Lumen, the *post's* author
-  determines the cell, so all interactions with a post are in one cell even when the interacting
-  users are elsewhere. The user's own data (their feed) lives in their cell. This means a user's
-  actions may touch two cells, and it means neither operation is a synchronous cross-cell
-  transaction.
+determines the cell, so all interactions with a post are in one cell even when the interacting
+users are elsewhere. The user's own data (their feed) lives in their cell. This means a user's
+actions may touch two cells, and it means neither operation is a synchronous cross-cell
+transaction.
 - **Asynchronous cross-cell communication only.** A cross-cell interaction publishes an event;
-  the other cell consumes it. Eventually consistent, no synchronous coupling, no cross-cell
-  availability multiplication.
+the other cell consumes it. Eventually consistent, no synchronous coupling, no cross-cell
+availability multiplication.
 - **Never a synchronous cross-cell transaction.** That is doc 07's distributed transaction with
-  the additional property that it defeats the isolation you built the cells for.
+the additional property that it defeats the isolation you built the cells for.
 - **Accept some duplication.** Storing the seller's display name in the buyer's cell is
-  denormalisation and it is correct here, because the alternative is a cross-cell read on every
-  page load.
+denormalisation and it is correct here, because the alternative is a cross-cell read on every
+page load.
 
 ## Availability zones
 
@@ -283,10 +286,10 @@ pods all end up in one zone.
 
 - **Pods were never spread properly** (`N-01`'s `ScheduleAnyway` trap).
 - **Rescheduling concentrates them.** When zone C fails, its pods are rescheduled — and the
-  scheduler places them wherever there is room, which may be all in zone A.
+scheduler places them wherever there is room, which may be all in zone A.
 - **Cross-zone load balancing is disabled**, so a load balancer node in zone A only sends to
-  targets in zone A. If zone A has 40% of the targets and 33% of the traffic, its targets are
-  under-loaded and zone B's are over-loaded.
+targets in zone A. If zone A has 40% of the targets and 33% of the traffic, its targets are
+under-loaded and zone B's are over-loaded.
 
 **Prevent.** `topologySpreadConstraints` with `DoNotSchedule` for zones; a descheduler that
 rebalances after a recovery; and a deliberate decision on cross-zone load balancing — it costs
@@ -358,16 +361,16 @@ determines your RPO during a regional failure.
 **Mechanism.** A standby that never serves traffic accumulates undetected problems:
 
 - **Capacity is scaled down** to save money, and scaling up takes longer than the failover
-  window — or the cloud does not have capacity in that region at that moment (`N-11`).
+window — or the cloud does not have capacity in that region at that moment (`N-11`).
 - **Configuration has drifted.** A change made in the primary region six months ago was never
-  applied to the standby.
+applied to the standby.
 - **Certificates, secrets, and credentials have expired**, because rotation automation only
-  targeted the active region.
+targeted the active region.
 - **The deploy pipeline does not actually deploy there**, or has been silently failing.
 - **Everything is cold** (`F-10`) — caches, JIT, connection pools — so real capacity on arrival
-  is a fraction of nominal.
+is a fraction of nominal.
 - **A dependency is only in the primary region.** The standby's services call back to the
-  primary for something, so a primary outage takes the standby with it.
+primary for something, so a primary outage takes the standby with it.
 
 **Prevent.** There is exactly one reliable mechanism: **serve real production traffic from the
 standby, continuously.** Even 5% is enough to detect all of the above, because everything that is
@@ -399,14 +402,14 @@ served from A, and A's writes fail.
 **Prevent.**
 
 - **One failover switch**, not fifteen. A single control that moves everything, in the correct
-  order, automatically. Building it is a project; not having it means the failover takes an hour
-  and goes wrong.
+order, automatically. Building it is a project; not having it means the failover takes an hour
+and goes wrong.
 - **Explicit ordering**, written and automated: drain traffic → confirm replication caught up →
-  promote data → redirect traffic → move consumers and scheduled jobs → verify.
+promote data → redirect traffic → move consumers and scheduled jobs → verify.
 - **Fail over at the cell or service level where possible**, rather than all-or-nothing, so a
-  partial failover is a *designed* state rather than an accident.
+partial failover is a *designed* state rather than an accident.
 - **Rehearse it.** The value of a rehearsal is almost entirely in discovering the components
-  nobody remembered.
+nobody remembered.
 
 ### I-10 · The gray regional failure, and deciding whether to evacuate
 
@@ -417,26 +420,30 @@ failover?
 choices are bad:
 
 - **Failing over is not free.** It takes minutes, during which availability is worse than the
-  degradation you are escaping. It risks `I-09`. It may lose data up to your RPO. And if the
-  problem is not actually regional — a bad deploy, a poison input — **it follows you to the new
-  region**, and you have now failed over for nothing and made the incident worse.
+degradation you are escaping. It risks `I-09`. It may lose data up to your RPO. And if the
+problem is not actually regional — a bad deploy, a poison input — **it follows you to the new
+region**, and you have now failed over for nothing and made the incident worse.
 - **Not failing over** means an extended period of degraded service, and if it turns out to be a
-  real regional failure you have lost the time.
+real regional failure you have lost the time.
 
 **Prevent** — or rather, decide in advance:
 
 1. **Write the criteria down, before the incident.** "Evacuate if error rate exceeds 25% for more
+
    than 5 minutes, or if p99 exceeds 3× baseline for more than 10 minutes, and the cause is not
-   a change we made in the last hour." Having the threshold in advance removes the decision from
-   the moment of maximum pressure and minimum information.
+    a change we made in the last hour." Having the threshold in advance removes the decision from
+    the moment of maximum pressure and minimum information.
 2. **Verify it is regional before evacuating.** The check: is the other region healthy *with the
+
    same code and configuration*? If both regions are running the version deployed 20 minutes ago
-   and only one is broken, it is regional. If the healthy region has not received the change yet,
-   failing over just moves you to a region that is about to break.
+    and only one is broken, it is regional. If the healthy region has not received the change yet,
+    failing over just moves you to a region that is about to break.
 3. **Make partial evacuation possible** — shift 50% of traffic rather than 100%. This is a much
+
    less frightening decision, it is reversible, and it gives you information (does the other
-   region handle it?) before you commit.
+    region handle it?) before you commit.
 4. **Automate the shift, with a human decision.** The decision should be a human's; the execution
+
    should not be, because manual execution under pressure is `I-09`.
 
 ### I-11 · Failback
@@ -451,11 +458,11 @@ schedule pressure, because everyone wants to be back to normal.
 **Prevent.** Treat failback as a planned change, not as an unwind:
 
 - **Do it during business hours, deliberately, days later** — not at 3 a.m. immediately after the
-  incident. There is no urgency; the surviving region is serving traffic fine.
+incident. There is no urgency; the surviving region is serving traffic fine.
 - **Re-replicate fully and verify** before moving anything.
 - **Warm it** before taking traffic, and ramp (`F-09`).
 - **Reconcile configuration** between the regions first, so you are not failing back into a
-  divergent state.
+divergent state.
 - **Close out the emergency changes** (`F-12`) as part of the procedure.
 
 ### I-12 · Conflicting writes across regions
@@ -493,25 +500,28 @@ blast radius:
 - **DNS** — global by nature (`E-02`).
 - **The global load balancer** or traffic manager.
 - **Identity and authentication** — usually global, usually synchronous, usually in every request
-  path.
+path.
 - **The deployment pipeline** — a bad deploy reaches every region.
 - **Configuration and feature flags** (`G-03`, `G-06`).
 - **The observability stack** — its failure does not break users, and it blinds you everywhere at
-  once, which during an incident is nearly as bad.
+once, which during an incident is nearly as bad.
 - **Billing, licensing, and quota services.**
 
 **Prevent.** For each global component, one of:
 
 1. **Regionalise it**, so each region has its own instance with its own data. The strongest
+
    option, and the most work.
 2. **Make it fail-static** so a region continues on cached state when the global component is
+
    unavailable. This is achievable for identity (cached public keys and local JWT validation),
-   configuration (cached values), and discovery (cached endpoints), and it is the highest
-   value-per-effort option.
+    configuration (cached values), and discovery (cached endpoints), and it is the highest
+    value-per-effort option.
 3. **Regionalise the *rollout*** even if the component is global: never change a global component
+
    in all regions at once. Region-by-region rollout with gating turns a global component into a
-   bounded change risk, which addresses the most likely failure (a change) if not the
-   least likely (an outage).
+    bounded change risk, which addresses the most likely failure (a change) if not the
+    least likely (an outage).
 
 For the deployment pipeline specifically, the rule that matters: **a deploy must reach regions
 sequentially with a soak period between them.** A pipeline that deploys to all regions in
@@ -537,18 +547,18 @@ total outage costs more than the difference, and not otherwise.
 **When to skip it:**
 
 - **Below a certain scale, cells are pure overhead.** If your whole system fits in 12 instances,
-  16 cells means 16 sets of minimums and you have made reliability worse, not better, by
-  multiplying the operational surface faster than your team's capacity to manage it.
+16 cells means 16 sets of minimums and you have made reliability worse, not better, by
+multiplying the operational surface faster than your team's capacity to manage it.
 - **If you cannot operate one cell well, you cannot operate sixteen.** Cells require automation —
-  automated deploys, automated per-cell monitoring, automated cell creation. Without it, 16 cells
-  is 16× the manual work and you will make 16× the mistakes.
+automated deploys, automated per-cell monitoring, automated cell creation. Without it, 16 cells
+is 16× the manual work and you will make 16× the mistakes.
 - **Multi-region for availability is often the wrong purchase.** Single-region multi-AZ, done
-  properly, delivers very high availability, and a large fraction of real outages are not
-  regional anyway — they are bad deploys and bad configs, which multi-region does not help with
-  and can make worse. **Cells within one region often buy more availability per dollar than a
-  second region**, because they bound the blast radius of the failures that actually happen.
-  Multi-region is the right answer for latency (serving users near them), for data residency, and
-  for genuine disaster recovery requirements — and those are different arguments.
+properly, delivers very high availability, and a large fraction of real outages are not
+regional anyway — they are bad deploys and bad configs, which multi-region does not help with
+and can make worse. **Cells within one region often buy more availability per dollar than a
+second region**, because they bound the blast radius of the failures that actually happen.
+Multi-region is the right answer for latency (serving users near them), for data residency, and
+for genuine disaster recovery requirements — and those are different arguments.
 
 **The sequence that gives the most reliability per unit of effort, in order:**
 
@@ -564,44 +574,59 @@ project you can name and progressive deployment is a habit you have to build.
 ## What to take away
 
 1. **Isolation is the only defence against the failures you did not anticipate**, which are the
+
    ones that cause your worst outages. Its value does not depend on predicting anything.
 2. **Blast radius has two dimensions — scope and severity — and isolation trades one for the
+
    other.** Without cells, a failure degrades everyone; with cells, it destroys one cell. Know
-   which your business prefers.
+    which your business prefers.
 3. **For every boundary you believe you have, name the failure that crosses it.** There always is
+
    one. The deployment boundary does not exist at all: every instance gets the same code.
 4. **A cell must depend on nothing outside itself** except the router and fail-static global
+
    services. Enforce it with network policy and audit actual flows, because convention does not
-   survive a deadline.
+    survive a deadline.
 5. **The cell router is the new single point of failure.** Keep it trivial, static, cached, and
+
    slowly-changed — or push cell assignment to the client so it is not in the steady-state path
-   at all.
+    at all.
 6. **8–16 cells is where most systems land**: the blast-radius return diminishes sharply and the
+
    overhead does not. Size a cell by tested capacity, and **add cells rather than growing them**.
 7. **Shuffle sharding is dramatically better than partitioning and dramatically under-used.** 8
+
    workers with 2 each gives 28 combinations, so one poison tenant fully affects 3.6% instead of
-   25%. At 100 workers with 5 each it is effectively zero.
+    25%. At 100 workers with 5 each it is effectively zero.
 8. **Cross-cell operations must be asynchronous.** A synchronous cross-cell call defeats the
+
    isolation you paid for.
 9. **Cross-zone traffic costs real latency and real money** — 45 ms on a 30-hop request, and
+
    $70,000/month at Riverbend's scale. Use zone-aware routing, but pair it with outlier detection,
-   because it also reduces your resilience to a partially degraded zone.
+    because it also reduces your resilience to a partially degraded zone.
 10. **A standby region that does not serve production traffic does not work**, and you will find
+
     out during the failover. Send it 5% continuously. The settling question is: when did you last
-    serve real users from it?
+      serve real users from it?
 11. **Build one failover switch, not fifteen.** Partial failover — traffic in one region, database
+
     primary in the other — is worse than either state.
 12. **Write your evacuation criteria before the incident**, verify the failure is regional and not
+
     a change that will follow you, and make partial shifts possible so the decision is reversible.
 13. **Failback is a planned change for a weekday, not an unwind at 3 a.m.**
 14. **Eliminate cross-region write conflicts by giving each entity a home region.** Last-write-
+
     wins by timestamp silently discards data in favour of the fastest clock.
 15. **Global components must be regionalised, fail-static, or at minimum rolled out
+
     region-by-region** — especially the deployment pipeline, which otherwise turns a multi-region
-    architecture into one failure domain for the most common failure cause.
+      architecture into one failure domain for the most common failure cause.
 16. **Full isolation costs roughly 3×.** Below a certain scale, cells are pure overhead, and
+
     **cells within one region often buy more availability per dollar than a second region**,
-    because they bound the blast radius of the failures that actually happen.
+      because they bound the blast radius of the failures that actually happen.
 
 Next: [14-observability-for-failure-points.md](14-observability-for-failure-points.md), which
 covers how you find out which of these is happening — and why the dashboard being green is

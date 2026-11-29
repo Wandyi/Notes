@@ -147,7 +147,7 @@ lost revenue.
 **The chain**, walked with the arithmetic. (Doc 00 uses an abbreviated version of this; here it
 is in full.)
 
-**14:01 — the trigger (`G-03`).** A merchandiser published a new promotion through the campaign
+**14:01 — the trigger (**`G-03`**).** A merchandiser published a new promotion through the campaign
 admin UI. Valid configuration, schema-checked, approved by a category manager. No code deploy, no
 engineer involved, no change-management record, live in 30 seconds across all 40 pods.
 
@@ -156,7 +156,7 @@ above 12 and who have not used a promotion in 90 days."* Previous campaigns had 
 eligibility — a customer's segment is computed nightly and cached in aggregate. This one required
 a **per-customer** lookup.
 
-**14:02 — the cache collapse (`C-11`, then `C-01`).** `promo-cache` keys had been of the form
+**14:02 — the cache collapse (**`C-11`**, then** `C-01`**).** `promo-cache` keys had been of the form
 `promo:eligibility:{campaign_id}:{segment_id}` — a few hundred distinct keys, 94% hit rate, 180
 origin queries/s. The new rule's key became
 `promo:eligibility:{campaign_id}:{customer_id}`.
@@ -171,7 +171,7 @@ Origin queries:        180/s → 640 req/s × 0.94 × 4.7 promo-checks per check
 A 15.6× increase in load on the promotions database, produced by a configuration change whose
 diff was eleven lines of JSON.
 
-**14:03 — the pool saturates (`R-09`).** `promotions-db` had a pool of 60 connections; the
+**14:03 — the pool saturates (**`R-09`**).** `promotions-db` had a pool of 60 connections; the
 eligibility query averaged 22 ms.
 
 ```
@@ -182,11 +182,11 @@ Offered:        2,800 queries/s
 Two point seven percent over capacity. Queries began queueing on the pool. Acquire time went from
 0.4 ms to 1,100 ms; total promotions latency went from 30 ms to the client timeout.
 
-**14:04 — the timeout is not a budget (`R-03`).** `checkout-api` called `promotions` with a
+**14:04 — the timeout is not a budget (**`R-03`**).** `checkout-api` called `promotions` with a
 **2-second** timeout — a round number set in 2021 against a p99 of 88 ms, so 23× too high. Every
 checkout now spent up to 2 seconds in promotions.
 
-**14:05 — no bulkhead (`P-05`).** `checkout-api` had one shared worker pool of 200 threads across
+**14:05 — no bulkhead (**`P-05`**).** `checkout-api` had one **shared worker pool of 200 threads across**
 all nine downstream calls. Little's law:
 
 ```
@@ -199,11 +199,11 @@ Effective throughput = 200 / 2.310 = 87 req/s
 Checkout throughput fell from 640/s to 87/s — a 86% drop — **including for the 71% of customers
 with no eligible promotion at all**, because the threads were the shared resource.
 
-**14:06 — retry amplification (`R-05`, `F-01`).** Three layers each retried 3 times: mobile client
+**14:06 — retry amplification (**`R-05`**,** `F-01`**).** Three layers each retried 3 times: mobile client
 → gateway → checkout → promotions. Offered load on the already-saturated promotions database
 became `2,800 × 3^2 = 25,200 queries/s`, against a capacity of 2,727. Nine times over.
 
-**14:20 — metastability (`F-04`).** At 12% success, the system was generating enough of its own
+**14:20 — metastability (**`F-04`**).** At 12% success, the system was generating enough of its own
 load to remain saturated regardless of user traffic. Reducing incoming traffic (an
 inadvertent test, when the mobile app's own circuit breaker opened for some users) produced no
 improvement, because the backlog of retries filled the gap. **This is why it did not recover
@@ -216,25 +216,28 @@ between 14:20 and 14:41 even though nothing further changed.**
 contribution:
 
 1. **No bulkhead.** With a 10-permit semaphore on promotions, the blast radius would have been
+
    "no discounts applied", not "no checkouts". This is the single fix that would have prevented
-   the incident entirely.
+     the incident entirely.
 2. **A 2-second timeout on a soft dependency with an 88 ms p99.** At 250 ms the throughput drop
+
    would have been 640 → 358 req/s, uncomfortable rather than fatal.
 3. **No deploy-style process for configuration.** A 1% staged rollout with a health gate would
+
    have caught it at 14:01:30 with a blast radius of 1%.
 
 **What was fixed.**
 
 - Semaphore bulkheads on all nine `checkout-api` dependencies, sized from `λ × W` at p99, with
-  criticality classes: `payment`/`inventory`/`order` critical (generous), `promotions`/
-  `recommendations`/`loyalty` optional (10 permits, acquire timeout 0).
+criticality classes: `payment`/`inventory`/`order` critical (generous), `promotions`/
+`recommendations`/`loyalty` optional (10 permits, acquire timeout 0).
 - Timeouts re-derived from measured p99 across all dependencies; a CI check that fails the build
-  if any configured timeout exceeds 5× the dependency's measured p99.
+if any configured timeout exceeds 5× the dependency's measured p99.
 - Deadline propagation via `X-Request-Deadline`, enforced in the shared client library.
 - Retry budget of 10% per dependency, single-layer retry at the gateway only.
 - **Promotion configuration moved into the same pipeline as code**: version control, a semantic
-  validation step that estimates cache-key cardinality for the proposed rule, and a 1% → 25% →
-  100% staged rollout with automatic rollback on checkout success-rate regression.
+validation step that estimates cache-key cardinality for the proposed rule, and a 1% → 25% →
+100% staged rollout with automatic rollback on checkout success-rate regression.
 - A `promo_cache_distinct_keys` metric with an alert on a 10× increase in an hour.
 
 ## RB-2 · Oversell during a flash sale
@@ -242,7 +245,7 @@ contribution:
 **What happened.** A flash sale on a single SKU with 500 units in stock sold 847. 347 orders had
 to be cancelled, refunded, and apologised for.
 
-**Mechanism (`T-11` lost update, `L-03` contention, `S-01` hot row).** The original inventory
+**Mechanism (**`T-11` **lost update,** `L-03` **contention,** `S-01` **hot row).** The original inventory
 check was a read-modify-write with no concurrency control:
 
 ```python
@@ -273,6 +276,7 @@ out `checkout-api`'s worker pool exactly as in `RB-1`.
 **The design that worked.** Three changes together:
 
 1. **A conditional update with no read** — atomic, no lock held across a read, and it returns
+
    whether it succeeded:
 
 ```sql
@@ -287,6 +291,7 @@ RETURNING available;
    ~330/s. That is enough for most SKUs and not for a flash sale.
 
 2. **Stock splitting for hot SKUs** (`S-01`'s add-entropy technique). A SKU's 500 units are
+
    split across 20 rows of 25:
 
 ```sql
@@ -302,8 +307,9 @@ RETURNING available;
    fallback scan.
 
 3. **A reservation with an expiry, not a decrement** (`T-07`). Checkout reserves; payment
+
    confirms; an unconfirmed reservation expires in 15 minutes and is checked on read so
-   correctness does not depend on the sweeper:
+     correctness does not depend on the sweeper:
 
 ```sql
 -- availability, always computed with expiry applied
@@ -350,21 +356,26 @@ binding contract between the displayed price and the charged price?"**
 Riverbend's answer:
 
 1. **Every displayed price carries a signed price token**: `(sku, price, currency, valid_until,
-   signature)`, valid for 30 minutes. The token is generated by `pricing-service` and travels
-   with the item into the cart.
+
+   signature)`, valid for 30 minutes. The token is generated by` pricing-service` and travels
+     with the item into the cart.
 2. **Checkout charges the token's price**, not a freshly-read price, provided the token is
+
    valid, signed, and unexpired. **The displayed price is the charged price, always.** That
-   eliminates the class of failure entirely.
+     eliminates the class of failure entirely.
 3. **If the token has expired**, checkout re-prices and — if the price changed — shows an explicit
+
    "the price of this item changed from £249 to £189" interstitial requiring confirmation. That
-   is an honest UX for a real situation, and it converts a silent wrong charge into a visible,
-   correct interaction.
+     is an honest UX for a real situation, and it converts a silent wrong charge into a visible,
+     correct interaction.
 4. **A price-change ceiling**: if the token's price is more than 30% below the current price, the
+
    token is rejected regardless of validity, to bound the exposure from a pricing error or a
-   forged token. That case shows the interstitial.
+     forged token. That case shows the interstitial.
 5. **Price changes are scheduled, not immediate.** A change takes effect at a stated future time
+
    (at minimum, now + the longest TTL in the stack, 300 s), and all layers are warmed with the new
-   value before the effective moment. This turns a race into a scheduled transition.
+     value before the effective moment. This turns a race into a scheduled transition.
 
 The remaining staleness — some customers briefly see an old price on a product page — is now a
 **display** inconsistency with a bounded window and no financial consequence, which is a category
@@ -376,7 +387,7 @@ it perfectly.
 **What happened.** Discovered by a finance reconciliation five weeks after it began: 1,847
 customers charged twice for one order, spread over six weeks, at roughly 44 per day.
 
-**Mechanism (`R-02` nested timeouts, `T-01` dual write).** Three configuration values that were
+**Mechanism (**`R-02` **nested timeouts,** `T-01` **dual write).** Three configuration values that were
 each individually defensible:
 
 ```
@@ -399,7 +410,7 @@ error:
 - `payment-service` logged a **successful charge** — expected.
 - The client retried — correct behaviour.
 - Error-rate dashboards showed a small elevation in 502s during PSP slowness, which was already
-  a known and accepted condition.
+a known and accepted condition.
 
 **There was no metric anywhere whose value was wrong.** This is doc 14's row `T`: the only
 detector is reconciliation, and Riverbend did not have one on this pair.
@@ -407,20 +418,24 @@ detector is reconciliation, and Riverbend did not have one on this pair.
 **The fix.**
 
 1. **Idempotency keys** generated by the client, once per checkout attempt, carried through
+
    `checkout-api` → `payment-service` → the PSP (which supports them). A retry with the same key
-   returns the original charge rather than creating a new one. The five details from `T-05` all
-   applied: client-generated outside the retry loop, scoped per customer, inserted atomically
-   before processing, 409 while in progress, response stored in the same transaction as the
-   effect.
+     returns the original charge rather than creating a new one. The five details from `T-05` all
+     applied: client-generated outside the retry loop, scoped per customer, inserted atomically
+     before processing, 409 while in progress, response stored in the same transaction as the
+     effect.
 2. **Deadline propagation** so that `payment-service` never has a longer budget than its caller.
+
    With `X-Request-Deadline` honoured, `payment-service` would have abandoned the PSP call at the
-   9.8-second mark and — critically — would have recorded the attempt as `UNKNOWN`, not as
-   `FAILED`.
-3. **A `PENDING`/`UNKNOWN` state in the payment state machine.** A charge whose outcome is unknown
+     9.8-second mark and — critically — would have recorded the attempt as `UNKNOWN`, not as
+     `FAILED`.
+3. **A** `PENDING`**/**`UNKNOWN` **state in the payment state machine.** A charge whose outcome is unknown
+
    is not "failed"; it is unknown, and it is resolved by querying the PSP for that idempotency key
-   rather than by assuming. This is doc 00's rule: make the uncertainty explicit rather than
-   designing as if you could know.
+     rather than by assuming. This is doc 00's rule: make the uncertainty explicit rather than
+     designing as if you could know.
 4. **Reconciliation, every 5 minutes**, between orders and charges, with automatic refund of
+
    orphaned charges below a threshold and a page above it:
 
 ```sql
@@ -449,7 +464,7 @@ processing at 02:14 on a Saturday and resumed at 13:20 on Sunday — **35 hours*
 were paid for and not sent to the warehouse. Discovered by a customer-service escalation, not by
 monitoring.
 
-**Mechanism (`Q-01` silent backlog, then `Q-05` poison message).** An order containing a product
+**Mechanism (**`Q-01` **silent backlog, then** `Q-05` **poison message).** An order containing a product
 with a 4,200-character gift message hit a downstream warehouse API's 4,000-character field limit.
 The API returned 400. The consumer's error handling retried — because the retry policy retried
 all non-2xx — and the offset was never committed.
@@ -465,16 +480,20 @@ symptom (some orders not shipping) looked like a warehouse problem rather than a
 **The fix.**
 
 1. **Age-of-oldest-message alerting** on every consumer group, paging at 5 minutes for
+
    `orders.created`. This is the alert that would have caught it in 5 minutes instead of 35 hours.
 2. **Error classification**: a 4xx from the warehouse API is permanent. It goes to the DLQ on the
+
    first attempt, not after infinite retries. Only 5xx and timeouts are retried.
 3. **Bounded retries** (3 attempts with backoff) then DLQ, for everything.
 4. **DLQ depth alerting at > 0.**
 5. **Input validation at the producer**: `checkout-api` now rejects a gift message over 4,000
+
    characters at the point of entry, with a clear message to the customer, rather than accepting
-   it and discovering the constraint four services downstream. This is the general lesson —
-   **validate at the boundary where the constraint can be explained to whoever can fix it.**
+     it and discovering the constraint four services downstream. This is the general lesson —
+     **validate at the boundary where the constraint can be explained to whoever can fix it.**
 6. **A per-partition progress metric**, so a single stuck partition is visible rather than hidden
+
    in a group-level average.
 
 ## Reducing the checkout path: the 99.0% problem
@@ -522,18 +541,18 @@ architecture is usually reclassifying dependencies, not hardening services.**
 The Amazon-shaped comparison: 5,000,000 catalogue reads/s and 5,000 orders/s. Which of
 Riverbend's failure modes survive, and which are replaced?
 
-| Concern | At Riverbend scale | At 100× | Verdict |
-|---|---|---|---|
-| **CDN hit rate** | 96%, origin sees 200/s | 96%, origin sees **200,000/s** | Same failure, far worse consequence. Origin must be able to serve cold, or a hit-rate event is unsurvivable. Requires multi-tier caching with an origin shield. |
-| **Checkout path depth** | 99.0% ceiling | Identical — depth does not scale with volume | **Same.** This is why the dependency-reduction work matters most; it is scale-independent. |
-| **Orders table partitioning** | `created_date` partitioning is a hot partition (`S-02`) | At 5,000 writes/s it is **fatal** — one partition, one WAL stream, one index right edge | **Replaced.** Must shard by `hash(order_id)` with a secondary time dimension. See [`hotPartition.md`](../../../system-design-notes/ecommerce/hotPartition.md). |
-| **`orders-db` as one Aurora cluster** | 16 vCPU handles 350 writes/s peak | 5,000 writes/s exceeds any single primary | **Replaced.** Horizontal sharding by customer or order ID, with a lookup table (`S-04`). |
-| **Inventory row contention** | 20 shards per SKU gives 6,600/s | A flash sale at 5,000 orders/s on one SKU needs more | **Same technique, more shards.** 200 shards per hot SKU, plus a queue-per-SKU for the extreme case (Gateline's approach, doc 18). |
-| **Cart in Redis** | 10M carts, 50,000 updates/s | Same order of magnitude — carts do not scale with orders as steeply | **Same.** See [`cartUpdates.md`](../../../system-design-notes/ecommerce/cartUpdates.md). |
-| **Kafka `orders.created`** | 24 partitions, 3,400 events/s peak | 5,000 orders/s × 9.6 = **48,000 events/s** | **Same design, more partitions** (256+) and more brokers. The 35× consumer amplification (`Q-11`) becomes 1.7M deliveries/s, which requires pruning consumers. |
-| **No cells** | Acceptable; blast radius is one region | **Unacceptable.** A single bad deploy affects 20M orders/day | **Replaced.** Cells become mandatory somewhere around 10× — the blast radius of a total outage crosses the threshold where isolation pays for itself. |
-| **Retry amplification `3^3`** | 27× on a small base | 27× on 5,000 orders/s is 135,000/s of retries | **Same mechanism, must be fixed first.** Retry budgets become non-optional rather than good practice. |
-| **Autoscaling for flash sales** | 5.3× step, ~3.5 min to scale | 100× step in seconds | **Replaced.** Pre-scaling on a schedule plus a virtual waiting room (doc 18). |
+| Concern                               | At Riverbend scale                                      | At 100×                                                                                 | Verdict                                                                                                                                                         |
+| ------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **CDN hit rate**                      | 96%, origin sees 200/s                                  | 96%, origin sees **200,000/s**                                                          | Same failure, far worse consequence. Origin must be able to serve cold, or a hit-rate event is unsurvivable. Requires multi-tier caching with an origin shield. |
+| **Checkout path depth**               | 99.0% ceiling                                           | Identical — depth does not scale with volume                                            | **Same.** This is why the dependency-reduction work matters most; it is scale-independent.                                                                      |
+| **Orders table partitioning**         | `created_date` partitioning is a hot partition (`S-02`) | At 5,000 writes/s it is **fatal** — one partition, one WAL stream, one index right edge | **Replaced.** Must shard by `hash(order_id)` with a secondary time dimension. See [`hotPartition.md`](../../../system-design-notes/ecommerce/hotPartition.md).  |
+| `orders-db` **as one Aurora cluster** | 16 vCPU handles 350 writes/s peak                       | 5,000 writes/s exceeds any single primary                                               | **Replaced.** Horizontal sharding by customer or order ID, with a lookup table (`S-04`).                                                                        |
+| **Inventory row contention**          | 20 shards per SKU gives 6,600/s                         | A flash sale at 5,000 orders/s on one SKU needs more                                    | **Same technique, more shards.** 200 shards per hot SKU, plus a queue-per-SKU for the extreme case (Gateline's approach, doc 18).                               |
+| **Cart in Redis**                     | 10M carts, 50,000 updates/s                             | Same order of magnitude — carts do not scale with orders as steeply                     | **Same.** See [`cartUpdates.md`](../../../system-design-notes/ecommerce/cartUpdates.md).                                                                        |
+| **Kafka** `orders.created`            | 24 partitions, 3,400 events/s peak                      | 5,000 orders/s × 9.6 = **48,000 events/s**                                              | **Same design, more partitions** (256+) and more brokers. The 35× consumer amplification (`Q-11`) becomes 1.7M deliveries/s, which requires pruning consumers.  |
+| **No cells**                          | Acceptable; blast radius is one region                  | **Unacceptable.** A single bad deploy affects 20M orders/day                            | **Replaced.** Cells become mandatory somewhere around 10× — the blast radius of a total outage crosses the threshold where isolation pays for itself.           |
+| **Retry amplification** `3^3`         | 27× on a small base                                     | 27× on 5,000 orders/s is 135,000/s of retries                                           | **Same mechanism, must be fixed first.** Retry budgets become non-optional rather than good practice.                                                           |
+| **Autoscaling for flash sales**       | 5.3× step, ~3.5 min to scale                            | 100× step in seconds                                                                    | **Replaced.** Pre-scaling on a schedule plus a virtual waiting room (doc 18).                                                                                   |
 
 The pattern across that table: **failures of *depth* (dependency chains, retry multipliers,
 correctness contracts) are scale-invariant and must be fixed regardless. Failures of *volume*
@@ -564,38 +583,49 @@ adopt before the system is large.
 ## What to take away
 
 1. **Riverbend's hardest problem is correctness, not volume.** The checkout path cannot degrade
+
    the way the browse path can, and building both on shared infrastructure means a browse
-   incident stops sales. Separate gateways, node pools, caches, and pipelines.
+     incident stops sales. Separate gateways, node pools, caches, and pipelines.
 2. **The checkout path's 99.0% ceiling comes from having ten hard synchronous dependencies**, and
+
    no amount of hardening individual services fixes it. Reclassifying six of them to soft or
-   asynchronous moved measured availability from 99.0% to 99.87% with no service becoming more
-   reliable.
-3. **`RB-1` was one missing bulkhead.** A 10-permit semaphore on an optional dependency would have
+     asynchronous moved measured availability from 99.0% to 99.87% with no service becoming more
+     reliable.
+3. `RB-1` **was one missing bulkhead.** A 10-permit semaphore on an optional dependency would have
+
    turned a 39-minute, £1.1M outage into a missing discount.
 4. **Configuration changed by non-engineers, live in 30 seconds, with no staged rollout, is the
+
    highest-risk change channel most commerce systems have.** It needs the code pipeline.
 5. **A cache-key cardinality change is a load change.** Eleven lines of JSON produced a 15.6×
+
    increase in database load. Alert on distinct-key growth per pattern.
-6. **`SELECT ... FOR UPDATE` on inventory is correct and caps you at 22 reservations/s.** The
+6. `SELECT ... FOR UPDATE` **on inventory is correct and caps you at 22 reservations/s.** The
+
    working design is a conditional update with no read, plus row-level stock splitting, plus
-   expiring reservations — and an explicitly written, deliberately accepted small oversell risk on
-   the final units.
+     expiring reservations — and an explicitly written, deliberately accepted small oversell risk on
+     the final units.
 7. **The price contract, not the cache, is the fix for price staleness.** A signed price token
+
    makes the displayed price the charged price by construction, and turns the residual
-   inconsistency into a harmless display issue you can stop trying to solve.
-8. **`RB-4` ran for five weeks with every metric reporting correctly**, because both sides
+     inconsistency into a harmless display issue you can stop trying to solve.
+8. `RB-4` **ran for five weeks with every metric reporting correctly**, because both sides
+
    succeeded and they disagreed. Reconciliation is the only detector for that class, and the
-   more expensive direction is orders with no charge, not charges with no order.
+     more expensive direction is orders with no charge, not charges with no order.
 9. **A consumer stopped for 35 hours with zero errors, zero CPU, and passing probes.** Age of
+
    oldest unprocessed message is the only alert that would have caught it, and per-partition
-   progress is needed because a group-level average hides one stuck partition out of 24.
+     progress is needed because a group-level average hides one stuck partition out of 24.
 10. **Validate at the boundary where the constraint can be explained.** A 4,000-character limit
+
     enforced four services downstream becomes a poison message; enforced at the form, it becomes
-    a helpful error.
+        a helpful error.
 11. **Failures of depth are scale-invariant; failures of volume are not.** Dependency chains,
+
     retry multipliers, and correctness contracts must be fixed at any size. Partitioning,
-    sharding, and cells are what change at 100×. Fix the first category first — it is cheaper and
-    it does not get easier later.
+        sharding, and cells are what change at 100×. Fix the first category first — it is cheaper and
+        it does not get easier later.
 
 Next: [17-case-social-feed-lumen.md](17-case-social-feed-lumen.md), where the volume is 1,000×
 higher, the correctness requirements are far weaker, and the whole failure surface is therefore

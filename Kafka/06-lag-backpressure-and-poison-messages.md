@@ -78,10 +78,7 @@ Doc 10 turns both of these into alerts.
 
 ---
 
-
-
 ## Failure catalogue
-
 
 | Class                                            | The question it answers                          | Scenarios       |
 | ------------------------------------------------ | ------------------------------------------------ | --------------- |
@@ -90,14 +87,9 @@ Doc 10 turns both of these into alerts.
 | **C. Going faster without breaking correctness** | How do I actually fix this?                      | `L-06` … `L-08` |
 | **D. Lag that damages the cluster**              | Why did one lagging consumer slow down everyone? | `L-09` … `L-10` |
 
-
 ---
 
-
-
 ## Class A — the lag number is lying to you
-
-
 
 ### L-01 · A sum across partitions hides the one that is stuck
 
@@ -187,11 +179,7 @@ is stuck, which record-based lag does not — another reason to export it.
 
 ---
 
-
-
 ## Class B — consumption has stopped on one partition
-
-
 
 ### L-04 · Head-of-line blocking from in-place retries
 
@@ -256,11 +244,14 @@ kafka-console-consumer.sh --bootstrap-server $BS --topic orders.created \
 **Recover.** Three options, in the order you should consider them:
 
 1. **Fix the consumer** if the record is valid and the code is wrong. Deploy and it drains. This
-  is the only option that does not lose anything.
+
+   is the only option that does not lose anything.
 2. **Route it to the dead-letter queue** and advance. This is what `orders.created.dlq` is for,
-  and it should already be automatic (`L-08`).
+
+   and it should already be automatic (`L-08`).
 3. **Skip it manually** if there is no DLQ path. This loses the record, so record what you
-  skipped:
+
+   skipped:
 
 **Prevent.** Every consumer that processes records it does not fully control needs a terminal
 path: after N attempts, publish to a DLQ with the original record, the error, and the source
@@ -270,11 +261,7 @@ three in the morning.
 
 ---
 
-
-
 ## Class C — going faster without breaking correctness
-
-
 
 ### L-06 · Parallel processing inside the consumer, done safely
 
@@ -359,15 +346,18 @@ counted at design time:
 
 1. **Ordering is gone** for anything routed through them (doc 05, `D-09`).
 2. **Each tier is a topic with partitions, consumers, and monitoring.** A three-tier retry ladder
-  turns one pipeline into four, and the retry tiers are the ones with no dashboard.
+
+   turns one pipeline into four, and the retry tiers are the ones with no dashboard.
 3. **A downstream outage floods them.** If the scoring API is down for ten minutes, every record
-  in that window goes to the retry tier, and the retry tier's consumer hits the same outage. You
-   have moved the backlog, not reduced it — with the difference that it is now in a topic nobody
-   alerts on.
+
+   in that window goes to the retry tier, and the retry tier's consumer hits the same outage. You
+    have moved the backlog, not reduced it — with the difference that it is now in a topic nobody
+    alerts on.
 4. **Delayed consumption is awkward to implement.** The common approach — consume, check the
-  timestamp, and `sleep` until the record is due — blocks the partition and reintroduces
-   head-of-line blocking inside the retry tier. The correct approach is to `pause()` the partition
-   and `seek()` back to it later, which is more code than anyone expects.
+
+   timestamp, and `sleep` until the record is due — blocks the partition and reintroduces
+    head-of-line blocking inside the retry tier. The correct approach is to `pause()` the partition
+    and `seek()` back to it later, which is more code than anyone expects.
 
 **Prevent.** Use retry topics where they fit — unordered, independently-failing records with a
 downstream that fails per record rather than wholesale. Prefer **in-place retry with a circuit
@@ -389,25 +379,25 @@ Deferred forever, it is data loss with extra steps.
 to be forgotten:
 
 1. **An alert on non-zero depth**, with a named owner. Not on a threshold — on *any* record. A
-  DLQ should normally be empty, which makes "empty" a usable alert condition and removes all
-   threshold tuning.
+
+   DLQ should normally be empty, which makes "empty" a usable alert condition and removes all
+    threshold tuning.
 2. **Enough context to act.** Publish the original key and value, plus headers carrying the source
-  topic, partition, offset, the exception, and the timestamp of the final attempt. A DLQ record
-   without its origin cannot be investigated, and it certainly cannot be replayed.
+
+   topic, partition, offset, the exception, and the timestamp of the final attempt. A DLQ record
+    without its origin cannot be investigated, and it certainly cannot be replayed.
 3. **A replay path** that has been tested. Reprocessing a DLQ record must be a routine operation,
-  not an improvisation. It usually means a small tool that reads the DLQ and re-publishes to the
-   source topic, and it depends on consumers being idempotent (doc 05, `D-06`).
+
+   not an improvisation. It usually means a small tool that reads the DLQ and re-publishes to the
+    source topic, and it depends on consumers being idempotent (doc 05, `D-06`).
 4. **Retention at least as long as your incident response.** `orders.created.dlq` keeps 14 days;
-  a 7-day retention on a DLQ means a record that arrives on a Friday before a holiday can expire
-   before anyone triages it.
+
+   a 7-day retention on a DLQ means a record that arrives on a Friday before a holiday can expire
+    before anyone triages it.
 
 ---
 
-
-
 ## Class D — lag that damages the cluster
-
-
 
 ### L-09 · One lagging consumer degrades everyone
 
@@ -434,6 +424,8 @@ disk read itself. It is that those reads pull old pages into the cache, **evicti
 pages** that every other consumer and the replication fetchers depend on. Groups that were
 comfortably inside the window now miss too, so they also read from disk, which evicts more. The
 cliff is a feedback loop.
+
+**[IMPORTANT]**
 
 ⚠️ The consequence that surprises people: **a batch job replaying a topic from the beginning can
 degrade every producer on the cluster.** Nothing about the batch job looks like a problem — it is
@@ -473,15 +465,12 @@ where available, so that historical reads do not share a page cache with live tr
 - Keep the derived residency number on the capacity dashboard, and recompute it when instance
 types or traffic change. It moves, and nobody notices when it does.
 
-
-
 ### L-10 · Scaling the consumer did nothing
 
 **What you see.** Pods doubled. Lag unchanged.
 
 **Mechanism.** There are five distinct reasons, and the diagnosis matters because the fixes are
 unrelated:
-
 
 | Reason                                       | Signal                                    | Fix                           | Covered in       |
 | -------------------------------------------- | ----------------------------------------- | ----------------------------- | ---------------- |
@@ -490,7 +479,6 @@ unrelated:
 | The downstream is the bottleneck             | Consumer CPU low, downstream latency high | Fix or scale the downstream   | this doc, `L-06` |
 | Rebalance storm — the group never stabilises | High rebalance rate                       | `max.poll.records` arithmetic | doc 04, `C-01`   |
 | A stuck partition, not a slow one            | One partition's lag grows linearly        | Poison message                | this doc, `L-05` |
-
 
 ⚠️ Adding pods makes two of these five actively **worse**. More members means more rebalances,
 which deepens a rebalance storm, and more members means more concurrent load on a downstream that
@@ -503,34 +491,42 @@ means skew, one linearly-growing partition means stuck.
 
 ---
 
-
-
 ## What to take away
 
 1. **Lag in records is not comparable across time of day.** Ten million records is two minutes at
-  peak and twenty-one minutes at three in the morning. Export lag in **time**, computed in the
-   consumer from the record timestamp.
+
+   peak and twenty-one minutes at three in the morning. Export lag in **time**, computed in the
+    consumer from the record timestamp.
 2. **Drain time = lag ÷ (capacity − arrival rate).** A twenty-minute Riverbend flash sale produces
-  a forty-nine-minute recovery, and as capacity approaches arrival, recovery time approaches
-   infinity.
+
+   a forty-nine-minute recovery, and as capacity approaches arrival, recovery time approaches
+    infinity.
 3. **Alert on per-partition maximum, not on the group sum.** The sum answers a capacity question;
-  the maximum answers whether something is broken.
+
+   the maximum answers whether something is broken.
 4. **For consumers with structural lag, alert on the derivative,** or have the consumer export its
-  own health directly.
+
+   own health directly.
 5. **Zero lag can mean nothing is being produced.** Pair every lag alert with a throughput floor
-  on the producer side.
+
+   on the producer side.
 6. **Head-of-line blocking is the price of ordering.** Bound it deliberately: derive the retry
-  budget from how much delay the records behind it can tolerate.
+
+   budget from how much delay the records behind it can tolerate.
 7. **Every consumer needs a terminal path for a poison message,** and deserialisation failures
-  need special handling because they happen inside `poll()` before your code can catch them.
+
+   need special handling because they happen inside `poll()` before your code can catch them.
 8. **Concurrent processing inside a consumer needs three things:** commit only the contiguous
-  completed prefix, bound the pool and `pause()` when it is full, and shard by key if ordering
-   matters.
+
+   completed prefix, bound the pool and `pause()` when it is full, and shard by key if ordering
+    matters.
 9. **A dead-letter queue without an alert, context, a tested replay path, and generous retention
-  is a place where data is forgotten.**
+
+   is a place where data is forgotten.**
 10. **One lagging consumer can degrade the entire cluster** by evicting the page cache. Broker
-  disk read throughput is near zero when healthy, which makes it one of the cleanest alerts you
-    can have.
+
+    disk read throughput is near zero when healthy, which makes it one of the cleanest alerts you
+      can have.
 
 Next: [07-retention-compaction-and-schema.md](07-retention-compaction-and-schema.md), which covers
 what happens to data while it is sitting in the log.

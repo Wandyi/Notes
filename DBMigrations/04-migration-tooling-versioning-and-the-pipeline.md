@@ -62,10 +62,10 @@ The practical position most large organisations land on, and the one this collec
 recommends:
 
 - **Versioned migrations as the source of truth**, because migrations are sequences of
-  deliberate steps and some of those steps are data, not schema.
+deliberate steps and some of those steps are data, not schema.
 - **A declarative tool in CI as a check**, diffing the schema that results from replaying all
-  migrations against the schema a review expects. This catches drift (`T-07`) without letting a
-  diff engine decide what happens to your rows.
+migrations against the schema a review expects. This catches drift (`T-07`) without letting a
+diff engine decide what happens to your rows.
 
 ---
 
@@ -106,8 +106,7 @@ between a ten-minute recovery and a two-day archaeology project.
 ### T-01 · Forty pods race to run the same migration
 
 **What you see.** A deploy rolls out 40 pods. The logs show 39 of them failing with
-`relation "orders_currency_idx" already exists` or `duplicate key value violates unique
-constraint "schema_migrations_pkey"`. Sometimes one pod wins cleanly; sometimes two partially
+`relation "orders_currency_idx" already exists` or `duplicate key value violates unique constraint "schema_migrations_pkey"`. Sometimes one pod wins cleanly; sometimes two partially
 apply different statements and you land in `T-05`.
 
 **Mechanism.** The migration runs on application startup — a common default in Rails, Django,
@@ -169,7 +168,7 @@ lock is to stop two migrations overlapping, and clearing it during a live run gi
 the interleaving it existed to prevent. Check `pg_stat_activity` for a session whose
 `application_name` matches your migration client and whose `state` is `active`.
 
-**Prevent.** Prefer tools that use session-scoped advisory locks. If you must use a table-based
+**Prevent.** Prefer tools that ++***use session-scoped advisory locks***++. If you must use a table-based
 lock, add a lease: store a timestamp and treat a lock older than, say, twice your longest
 expected migration as stale. A lock without a lease is not a lock; it is a flag that sometimes
 gets stuck.
@@ -205,9 +204,9 @@ editing `down_revision` by hand until the error stops.
 **Prevent.** Pick timestamps *plus* an out-of-order policy you have chosen deliberately:
 
 - Flyway: `outOfOrder=true` in non-production, `false` in production, and a CI check that fails
-  the build if a pull request adds a migration with a timestamp earlier than the highest
-  already merged to main. That check is about fifteen lines and it converts `T-03` into a
-  review comment.
+the build if a pull request adds a migration with a timestamp earlier than the highest
+already merged to main. That check is about fifteen lines and it converts `T-03` into a
+review comment.
 
 ### T-04 · The migration that applied before the code that needs it, or after
 
@@ -269,11 +268,14 @@ Diff that against the migration file. Every statement whose effect is present, r
 **Recover.** Three steps, in this order:
 
 1. **Write down the actual state** in the incident channel before changing anything. If you
+
    start fixing first, nobody can reconstruct what happened.
 2. **Make the schema match either 213 or 214 completely** — whichever is less work and is
+
    compatible with running code. Partially-forward is usually easier: run the remaining
-   statements by hand.
+    statements by hand.
 3. **Only then** clear the flag: `migrate force 214`, or
+
    `UPDATE schema_migrations SET dirty = false, version = 214;`
 
 ⚠️ **Never clear the flag first.** It unblocks deploys, which is exactly what you want and
@@ -283,13 +285,17 @@ reconciled, and the discrepancy is now invisible.
 **Prevent.** Four things, in decreasing order of value:
 
 1. **One statement per migration file** on MySQL and Oracle. Tedious, and the only way the
+
    version number means anything.
 2. **Wrap PostgreSQL migrations in an explicit transaction** and verify your tool is doing it.
+
    Several tools default to autocommit.
-3. **Put `CREATE INDEX CONCURRENTLY` in its own file**, flagged as non-transactional, because it
+3. **Put** `CREATE INDEX CONCURRENTLY` **in its own file**, flagged as non-transactional, because it
+
    cannot be in a transaction and will silently break the atomicity of a file that also
-   contains transactional statements.
+    contains transactional statements.
 4. **Record statements-completed** in your own wrapper table, so recovery reads a number
+
    instead of diffing a schema.
 
 ### T-06 · Somebody edited an applied migration
@@ -309,8 +315,8 @@ without it your repository would be describing a schema that does not exist anyw
 
 - **No** (only on local machines): the edit is fine. Reset the local databases.
 - **Yes**: revert the file to exactly what was applied, and add a **new** migration with the
-  fix. Then `flyway repair` only if the checksum difference is cosmetic — whitespace, a comment
-  — and you have verified the statements are identical.
+fix. Then `flyway repair` only if the checksum difference is cosmetic — whitespace, a comment
+— and you have verified the statements are identical.
 
 ⚠️ `flyway repair` rewrites the recorded checksum to match the current file. If the file's
 *statements* changed, repair makes a real divergence invisible forever. Use it for whitespace,
@@ -399,32 +405,26 @@ measured nothing about their cost, because cost is a function of data and there 
 **Prevent — the four checks CI can actually run.** None requires production data:
 
 1. **Replay from empty.** What most pipelines already do. Catches syntax errors and ordering
+
    bugs. Keep it.
 2. **Replay from a production schema snapshot.** Nightly, dump production's schema (no data)
+
    into a scratch database and apply the new migrations against it. Catches "this migration
-   assumes a column that only exists in staging" and `T-07` drift.
+    assumes a column that only exists in staging" and `T-07` drift.
 3. **Lint.** Static analysis of the statements. For PostgreSQL, `squawk` and `eugene` flag
+
    rewriting type changes, `SET NOT NULL` without a prior validated check, non-concurrent index
-   creation, and missing `lock_timeout`. This is the check with the best return, because it
-   encodes doc 02's whole table as a build failure.
-
-   ```
-   squawk --exclude=prefer-text-field migrations/V214__add_currency_columns.sql
-   ```
-
+    creation, and missing `lock_timeout`. This is the check with the best return, because it
+    encodes doc 02's whole table as a build failure.
 4. **The size gate.** The lint rules do not know your table sizes. Maintain a table-size
+
    snapshot (a nightly query into a checked-in file) and fail the build when a rewriting or
-   scanning statement targets a table over a threshold without an explicit, reviewed override:
+    scanning statement targets a table over a threshold without an explicit, reviewed override:
 
-   ```sql
-   -- migration:allow-rewrite table=orders size=336GB
-   -- reason: one-off, scheduled for the 02:00 window of 2026-10-18, approved by @vk
-   ```
-
-   The comment is the artefact a reviewer can argue with. Without it, the reviewer is looking
-   at four lines of SQL with no indication that one of them is an hour-long outage.
-
+    The comment is the artefact a reviewer can argue with. Without it, the reviewer is looking
+    at four lines of SQL with no indication that one of them is an hour-long outage.
 5. **Old code against the new schema.** The highest-value check and the rarest. Covered in
+
    doc 17, because it belongs to testing rather than linting.
 
 ### T-10 · The migration role with the wrong privileges, in both directions
@@ -476,14 +476,15 @@ for replacing a human gate with a structural one.
 **What you see.** You introduce Flyway on Ironvale's core banking database. It wants to apply
 `V1__initial_schema.sql` to a database that already has 1,400 tables.
 
-**Mechanism.** Versioned tools assume they created everything. An existing database has a
-history the tool knows nothing about.
+**Mechanism.** Versioned tools assume they created everything. An existing database has a history the tool knows nothing about.
 
 **Recover — the baseline.** Every tool has this concept and it is worth doing carefully:
 
 1. Dump the current production schema into `V1__baseline.sql`. Do not hand-write it, and do not
+
    tidy it — it must describe reality, including the 43 columns nobody can explain.
 2. Tell the tool that version 1 is already applied here: `flyway baseline -baselineVersion=1`,
+
    or Alembic's `alembic stamp head`.
 3. New environments replay `V1__baseline.sql` and get a faithful copy.
 4. Everything from `V2` onward is normal.
@@ -560,33 +561,46 @@ greps for at 03:00, and what makes the size gate in `T-09` enforceable.
 ## What to take away
 
 1. **Versioned migrations are the source of truth; declarative tools belong in CI as a check.**
+
    A diff engine cannot distinguish a rename from a drop-plus-add, and those have opposite
-   consequences for 521 million rows.
-2. **Record more than version and a `dirty` boolean.** Checksum, timing, who ran it, and
+    consequences for 521 million rows.
+2. **Record more than version and a** `dirty` **boolean.** Checksum, timing, who ran it, and
+
    statements-completed turn a two-day archaeology project into a ten-minute recovery.
 3. **Use a session-scoped advisory lock, not a lock table.** A table row has no owner, so when
+
    the holder dies the lock outlives it.
 4. **Expand before deploy, contract after deploy.** This is the two-versions invariant applied
+
    to pipeline ordering, and no tool that couples migration to deploy can get both right.
 5. **Timestamps prevent version collisions and introduce out-of-order application.** Pick a
+
    policy deliberately and enforce it with a CI check on merge order.
-6. **Never clear a `dirty` flag before reconciling the schema.** Clearing first unblocks
+6. **Never clear a** `dirty` **flag before reconciling the schema.** Clearing first unblocks
+
    deploys and makes the divergence permanent and invisible.
 7. **Applied migrations are immutable.** `flyway repair` is for whitespace, never for logic; if
+
    the statements changed, add a new migration.
 8. **Nightly schema diff against production is the only thing that finds drift.** The first run
+
    will find something, which is why it keeps getting postponed.
 9. **Do not run migrations from init containers or application startup.** Init containers run
+
    on every pod start and force the wrong ordering for contract migrations.
 10. **CI on an empty database proves syntax, not cost.** Add a schema-snapshot replay, a linter,
+
     and a size gate keyed to real table sizes.
-11. **Three roles — owner, app, read-only — and remember `ALTER DEFAULT PRIVILEGES`**, or the
+11. **Three roles — owner, app, read-only — and remember** `ALTER DEFAULT PRIVILEGES`, or the
+
     migration will succeed and the application will not be able to see the new table.
 12. **Baseline from the schema that actually exists, not a tidied one**, or you manufacture
+
     permanent drift on the first day of adopting the tool meant to prevent it.
 13. **The migration file's header comment is the most useful part of it.** Direction, table
+
     size, whether it rewrites, measured duration, and the reason each omitted clause was
-    omitted.
+      omitted.
 
 Next: [05-compatibility-between-code-and-schema.md](05-compatibility-between-code-and-schema.md),
 which is about the half of this problem that lives in the application, the driver, and the
