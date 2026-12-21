@@ -86,15 +86,18 @@ $ ip neigh
 Three things are worth understanding here, because they surprise people the first time:
 
 1. **The address is a /32.** The pod is told it is alone on its network. It has no idea that other
+
    pods exist nearby. Every packet to any other address — including a pod on the same node — goes to
-   the default route.
-2. **The default gateway, `169.254.1.1`, does not exist.** It is a link-local address that the AWS
+    the default route.
+2. **The default gateway,** `169.254.1.1`**, does not exist.** It is a link-local address that the AWS
+
    VPC CNI puts in every pod's routing table purely so that the pod has *somewhere* to send packets.
-   No machine owns it.
-3. **The neighbour entry for that gateway is `PERMANENT`** and points at a hardware address. That
+    No machine owns it.
+3. **The neighbour entry for that gateway is** `PERMANENT` and points at a hardware address. That
+
    hardware address belongs to the *other end* of the pod's virtual cable, on the node. So when the
-   pod sends a packet to "the gateway", the packet simply comes out on the node side, where the
-   node's routing takes over.
+    pod sends a packet to "the gateway", the packet simply comes out on the node side, where the
+    node's routing takes over.
 
 Cilium (in `use1-pci`) uses a similar trick with a different gateway address. Overlay CNIs often use
 a real bridge instead. The details vary; the idea is the same: the pod gets one interface and one
@@ -231,12 +234,12 @@ with `ISTIO_`.
 There are two command-line front ends for writing netfilter rules:
 
 - **iptables**, the original. Rules live in fixed tables and chains, are evaluated top to bottom,
-  and are replaced in bulk: to change one rule, a writer typically dumps the whole table, edits it,
-  and loads it back with `iptables-restore`. Evaluation is linear — a packet to a Service is
-  compared against Service rules one after another.
+and are replaced in bulk: to change one rule, a writer typically dumps the whole table, edits it,
+and loads it back with `iptables-restore`. Evaluation is linear — a packet to a Service is
+compared against Service rules one after another.
 - **nftables**, the successor. It has sets and maps (so "is this destination one of these 268
-  ClusterIPs, and if so which chain?" is a single hash lookup rather than 268 comparisons) and
-  supports incremental changes.
+ClusterIPs, and if so which chain?" is a single hash lookup rather than 268 comparisons) and
+supports incremental changes.
 
 ⚠️ A complication that causes real incidents: modern distributions ship an `iptables` command that is
 actually a translation layer writing *nftables* rules (`iptables-nft`), alongside the older
@@ -362,16 +365,18 @@ into a pod address. **SNAT** (source NAT) rewrites where a packet appears to com
 Copperline's nodes do SNAT in two situations, and both matter later:
 
 1. **Traffic leaving the VPC.** The VPC CNI, by default, source-NATs pod traffic whose destination is
+
    outside the VPC's own address ranges to the node's primary address. So when a pod in
-   `use1-prod-a` (`100.64.37.12`) connects to `use1-pci`'s east-west gateway load balancer at a
-   `10.40.x.x` address — outside `use1-prod-a`'s VPC — the packet leaves with the source address of
-   the node, `10.10.x.x`. This is not optional for Copperline: the pod address is ambiguous outside
-   its cluster (every cluster uses `100.64.0.0/16`), so the far side could not route a reply to it.
-   But it means the far side never sees which pod called. Scenario `L-07`.
+    `use1-prod-a` (`100.64.37.12`) connects to `use1-pci`'s east-west gateway load balancer at a
+    `10.40.x.x` address — outside `use1-prod-a`'s VPC — the packet leaves with the source address of
+    the node, `10.10.x.x`. This is not optional for Copperline: the pod address is ambiguous outside
+    its cluster (every cluster uses `100.64.0.0/16`), so the far side could not route a reply to it.
+    But it means the far side never sees which pod called. Scenario `L-07`.
 2. **Hairpin and node-port traffic.** When kube-proxy sends a packet to a pod that is also its source
+
    (a pod calling its own Service and getting itself), or when traffic arrives at a node port and
-   must be forwarded to a pod on another node, kube-proxy marks the packet for masquerade so that the
-   reply comes back through the same node. Doc 04 (`S-07`) and doc 06 (`N-03`) cover these.
+    must be forwarded to a pod on another node, kube-proxy marks the packet for masquerade so that the
+    reply comes back through the same node. Doc 04 (`S-07`) and doc 06 (`N-03`) cover these.
 
 SNAT has a resource cost that DNAT does not: the translator must pick a **source port** for each
 translated connection, and the combination (source address, source port, destination address,
@@ -472,14 +477,14 @@ hardened machine images that set `conf.all.rp_filter=1` undo that. Scenario `L-0
 at specific hook points. The hooks Kubernetes dataplanes use:
 
 - **XDP** — on the network card's receive path, before the kernel builds its usual packet structure.
-  Used for very fast dropping or forwarding of traffic arriving at the node.
+Used for very fast dropping or forwarding of traffic arriving at the node.
 - **tc (traffic control) ingress and egress** — on any interface, including each pod's veth. Cilium
-  attaches its main programs here: policy enforcement, service translation for traffic that did not
-  go through the socket hooks, and its own connection tracking.
+attaches its main programs here: policy enforcement, service translation for traffic that did not
+go through the socket hooks, and its own connection tracking.
 - **Socket and cgroup hooks** — run when a process calls `connect()`, `sendmsg()` and similar.
-  Cilium's **socket-level load balancing** uses these: when `payments-api` connects to the ClusterIP
-  of `ledger-svc`, the program rewrites the destination *before any packet exists*. The socket is
-  connected straight to a backend pod's address.
+Cilium's **socket-level load balancing** uses these: when `payments-api` connects to the ClusterIP
+of `ledger-svc`, the program rewrites the destination *before any packet exists*. The socket is
+connected straight to a backend pod's address.
 
 That last point changes how debugging looks. In `use1-prod-a` (iptables), a packet capture inside
 the client pod shows the ClusterIP as the destination, and the rewrite happens on the node. In
@@ -581,7 +586,7 @@ any change that increases connection churn — disabling keep-alive, `maxRequest
 very short idle timeouts — as a capacity change and estimate its conntrack cost with the arithmetic
 above. To rebalance long-lived connections, use a maximum connection *duration* (minutes, not one
 request), which creates a few new connections per minute instead of one per request. Spread dense
-services across nodes with topology spread constraints, so that eight replicas of one hot service do
+services across nodes with ++topology spread constraints++, so that eight replicas of one hot service do
 not share a node.
 
 ### L-02 · Asymmetric routing and reverse-path filtering drop replies
@@ -708,17 +713,19 @@ and its sync duration rises from 1.1 s to over 10 s.
 **Mechanism.** Two distinct ways that more than one agent writing netfilter rules goes wrong:
 
 1. **Mixed backends.** The new image's `iptables` command uses the nft backend, but one node-level
+
    agent bundled its own `iptables` binary using the legacy backend. kube-proxy's image picks its
-   backend by checking which one already holds more rules when it starts. On nodes where the agent
-   started first and wrote enough legacy rules, kube-proxy chose legacy too, and wrote its Service
-   rules there, while Calico and the VPC CNI wrote to nft. Both sets run, in an order neither agent
-   controls, and Calico's rules no longer saw the marks kube-proxy's rules set. Which nodes are bad
-   depends on start-up order — so it looks random.
+    backend by checking which one already holds more rules when it starts. On nodes where the agent
+    started first and wrote enough legacy rules, kube-proxy chose legacy too, and wrote its Service
+    rules there, while Calico and the VPC CNI wrote to nft. Both sets run, in an order neither agent
+    controls, and Calico's rules no longer saw the marks kube-proxy's rules set. Which nodes are bad
+    depends on start-up order — so it looks random.
 2. **Lock contention.** iptables writers take a global lock, `/run/xtables.lock`, while they modify
+
    rules. With 28,000 rules, a full `iptables-restore` takes long enough that kube-proxy, Calico's
-   Felix and the VPC CNI queue behind each other. kube-proxy waits, and endpoint changes reach the
-   node's rules late (`S-05` in
-   [04-services-kube-proxy-and-ebpf-dataplanes.md](04-services-kube-proxy-and-ebpf-dataplanes.md)).
+    Felix and the VPC CNI queue behind each other. kube-proxy waits, and endpoint changes reach the
+    node's rules late (`S-05` in
+    [04-services-kube-proxy-and-ebpf-dataplanes.md](04-services-kube-proxy-and-ebpf-dataplanes.md)).
 
 **Confirm it.** On a bad node, count rules in each backend and compare with a good node:
 
@@ -805,21 +812,28 @@ visible outside the VPC, the pod range must be unique and routable — which is 
 ## What to take away
 
 1. **A pod's network is a namespace with one interface and one route.** Everything interesting —
+
    routing, rewriting, filtering — happens on the node, in the host namespace, and on Cilium nodes in
-   eBPF programs.
+    eBPF programs.
 2. **Pod traffic is forwarded traffic; probe traffic is local traffic.** They pass different netfilter
+
    hooks, which is why a rule can break one and leave the other green.
 3. **conntrack remembers every rewrite, and existing connections ignore new rules.** It is a fixed-size
+
    table: Copperline's 524,288 entries fill in 96 seconds when one change makes 4,000 new connections
-   per second through a node, each kept 120 seconds after it closes.
+    per second through a node, each kept 120 seconds after it closes.
 4. **Ports are per pod per destination.** One pod can open about 470 new connections per second to one
+
    destination without reuse. Pooling is the fix; sysctls only widen the margin.
 5. **Kernel failures have no Kubernetes events.** Listen overflows, reverse-path drops, conntrack
+
    drops and port exhaustion are visible only in kernel counters. Export the counters before you need
-   them.
+    them.
 6. **Anything that writes netfilter rules or loads eBPF programs is part of the dataplane** — the
+
    security agent and the node image included — and needs the same testing as the CNI plugin.
 7. **Two captures at two hops can both be right.** Know which side of SNAT, DNAT and socket-level
+
    translation you captured on before you compare them.
 
 Next: [03-pod-networking-and-the-cni.md](03-pod-networking-and-the-cni.md), which explains how a pod

@@ -12,8 +12,8 @@ The failure catalogue at the end (`S-01` to `S-08`) covers the eight ways Copper
 misbehaved. Several of them are the same underlying fact seen from different angles: **a Service is a
 list that changes over time, copied to many places that each update at their own pace.**
 
-The [`LoadBalancing`](../../LoadBalancing/README.md) primer's doc 12 covers kube-proxy as a load
-balancer — algorithms, per-connection balancing, topology. This doc covers it as part of the network
+The [`LoadBalancing`](../../LoadBalancing/README.md) primer's doc 12 covers **kube-proxy as a load
+balancer** — algorithms, per-connection balancing, topology. This doc covers it as part of the network
 you have to debug, and only repeats the balancing material where a failure depends on it.
 
 ---
@@ -45,11 +45,11 @@ spec:
 Three pieces define it:
 
 - The **selector**: which pods belong. Every pod with the label `app: inventory-svc` in the `inventory`
-  namespace.
+namespace.
 - The **ClusterIP**: a virtual address from the cluster's Service range (`172.20.0.0/16` on EKS by
-  default). No interface anywhere has this address. It exists only as rules on every node.
+default). No interface anywhere has this address. It exists only as rules on every node.
 - The **ports**: the port callers connect to (`port`) and the port on the pod that traffic is sent to
-  (`targetPort`), which can be a number or the *name* of a port declared in the pod's container spec.
+(`targetPort`), which can be a number or the *name* of a port declared in the pod's container spec.
 
 ### The kinds of Service
 
@@ -102,11 +102,11 @@ At Copperline, every EndpointSlice change is read by:
 - **kube-proxy on every node** of the cluster (150 in each US cluster), which rewrites its rules;
 - **CoreDNS**, for headless Services, whose DNS answers are the pod addresses;
 - **istiod in every one of the four clusters** — not only the local one — because the mesh is
-  multi-primary (doc 01). Each istiod recomputes Envoy configuration and pushes it to the sidecars in
-  its cluster;
+multi-primary (doc 01). Each istiod recomputes Envoy configuration and pushes it to the sidecars in
+its cluster;
 - **Cilium** in `use1-pci`, instead of kube-proxy;
 - the **AWS Load Balancer Controller**, for Services and Ingresses backed by ALBs or NLBs with IP
-  targets.
+targets.
 
 Each reader updates on its own schedule. For a short time after every change, they disagree. Most of
 this doc is about that time.
@@ -156,12 +156,15 @@ such rules, with probabilities 1/120, 1/119, … 1/2, and then a final rule with
 Three facts follow, each of which is a failure scenario later:
 
 1. **The choice is made once per connection, not per request.** Only the first packet is evaluated;
+
    conntrack applies the same rewrite to the rest. A connection that lasts an hour goes to the same pod
-   for an hour. `S-04`.
-2. **The `-s <own address> -j KUBE-MARK-MASQ` line** handles the case where a pod connects to its own
+       for an hour. `S-04`.
+2. **The** `-s <own address> -j KUBE-MARK-MASQ` **line** handles the case where a pod connects to its own
+
    Service and is chosen as its own backend. The packet is masqueraded so that the reply comes back
-   correctly. That changes the packet's source address, which policy may not allow. `S-07`.
+       correctly. That changes the packet's source address, which policy may not allow. `S-07`.
 3. **Every node holds every rule.** Doc 01 derived about 28,000 rules per node in each US cluster
+
    (about 9,000 endpoints × 3, plus about 4 per Service).
 
 ### How kube-proxy keeps the rules current
@@ -174,10 +177,10 @@ close together (at most one sync per `minSyncPeriod`, 1 second by default).
 kube-proxy publishes two metrics that tell you how current a node's rules are:
 
 - `kubeproxy_sync_proxy_rules_duration_seconds` — how long one sync takes. Copperline's p99 is
-  **1.1 seconds** (doc 01).
+**1.1 seconds** (doc 01).
 - `kubeproxy_network_programming_duration_seconds` — the time from a change to the pod or endpoint
-  in the API to the rules reflecting it on this node. This is the number that matters to a caller,
-  because it includes waiting for the next sync.
+in the API to the rules reflecting it on this node. This is the number that matters to a caller,
+because it includes waiting for the next sync.
 
 ### Why the rule count matters
 
@@ -216,11 +219,11 @@ Cilium can replace kube-proxy entirely. It keeps Service and endpoint tables in 
 translates in two places:
 
 - **At the socket**, for traffic from pods on the node: when `payments-api` calls `connect()` to
-  `ledger-svc`'s ClusterIP, a program attached to the socket hook picks a backend and connects the
-  socket directly to it. No packet ever carries the ClusterIP, so there is no DNAT and no conntrack
-  entry for the translation on the node.
+`ledger-svc`'s ClusterIP, a program attached to the socket hook picks a backend and connects the
+socket directly to it. No packet ever carries the ClusterIP, so there is no DNAT and no conntrack
+entry for the translation on the node.
 - **At the interface** (tc and XDP hooks), for traffic arriving from outside the node, such as node
-  ports or load balancer traffic.
+ports or load balancer traffic.
 
 Debugging consequences:
 
@@ -284,8 +287,8 @@ shuts the pod down: the kubelet runs the `preStop` hook, sends SIGTERM, waits up
 `terminationGracePeriodSeconds`, then kills it.
 
 **Nothing makes path two wait for path one.** If the application exits as soon as it receives
-SIGTERM, there is a period during which some nodes' rules and some sidecars' endpoint lists still
-include a pod that is no longer listening. Connections sent there are refused or reset.
+SIGTERM, there is a period during which ++some nodes' rules and some sidecars' endpoint lists still
+include a pod that is no longer listening++. Connections sent there are refused or reset.
 
 How long is that period? The slowest reader decides. In `use1-prod-b`, istiod's measured push
 convergence (`pilot_proxy_convergence_time`, introduced here) has a p99 of **1.4 seconds**, slower
@@ -337,13 +340,13 @@ turned on locality-aware routing *in the mesh*. Kubernetes has its own mechanism
 not go through the mesh:
 
 - `spec.trafficDistribution: PreferClose` on a Service (stable since Kubernetes 1.33): prefer
-  endpoints in the caller's zone if there are any ready ones. Kubernetes 1.34 adds
-  `PreferSameZone` (a clearer name for the same behaviour) and `PreferSameNode`.
+endpoints in the caller's zone if there are any ready ones. Kubernetes 1.34 adds
+`PreferSameZone` (a clearer name for the same behaviour) and `PreferSameNode`.
 - The older annotation `service.kubernetes.io/topology-mode: Auto` ("topology-aware hints"): the
-  EndpointSlice controller assigns endpoints to zones in proportion to each zone's CPU capacity, and
-  refuses to do so when the endpoints are too unevenly spread to make it safe.
+EndpointSlice controller assigns endpoints to zones in proportion to each zone's CPU capacity, and
+refuses to do so when the endpoints are too unevenly spread to make it safe.
 
-The important difference: **`PreferClose` has no load awareness and no safety check.** It sends each
+The important difference: `PreferClose` **has no load awareness and no safety check.** It sends each
 zone's callers to that zone's endpoints regardless of how many callers or endpoints each zone has.
 Topology-aware hints try to keep the proportions right but fall back to cluster-wide routing in many
 situations, which surprises people in the other direction. `S-06` shows the overload. Cilium honours
@@ -470,6 +473,12 @@ New pods after scale-out:              they receive a connection only when a cli
 ```
 
 Even before the scale-out, two of the ten pods were idle. After it, at least twelve of twenty are.
+
+The cause is a mismatch of layers. kube-proxy balances at L4, so its unit of balancing is the
+*connection*. gRPC multiplexes thousands of requests over one HTTP/2 connection, so its unit of work is
+the *request*. A balancer that sees only connections cannot spread requests, and the scale-out makes it
+worse: the autoscaler adds pods that no existing connection will ever reach, because a healthy
+long-lived connection has no reason to reconnect.
 Inside the mesh this does not happen for HTTP and gRPC, because Envoy balances each *request* across
 endpoints. It reappears in the mesh when Envoy treats the port as plain TCP — for example because the
 port is not named or declared with an application protocol (`M-07`) — because then Envoy, too, can
@@ -483,12 +492,26 @@ kubectl --context use1-prod-a -n search debug -it catalog-search-6f4c9-x8w2l \
 ```
 
 **Recover.** Restart the client pods a few at a time so that they reconnect and the new connections
-spread over all backends.
+spread over all backends. Restart in small batches: restarting all 8 at once drops every in-flight
+request and sends a synchronized reconnect burst at the servers.
 
-**Prevent.** For gRPC outside a mesh, use client-side balancing over a headless Service with a
-round-robin policy, and set a maximum connection age on the server so that clients reconnect
-periodically. Inside the mesh, make sure ports declare their protocol. ⚠️ Do not "fix" imbalance by
-forcing a new connection per request; that trades this problem for `L-01`.
+**Prevent.** Two changes, one on each side, and neither works well alone:
+
+1. **Client-side balancing over a headless Service.** A headless Service (`clusterIP: None`) makes DNS
+   return the pod addresses instead of one virtual IP. A gRPC client with a `round_robin` policy opens
+   a connection to *each* address and rotates requests across them, so it balances per request.
+   The ClusterIP's per-connection choice is no longer in the path.
+2. **A maximum connection age on the server.** For example gRPC's `MAX_CONNECTION_AGE` with a grace
+   period (or `maxConnectionDuration` in Envoy; the default in
+   [19-golden-defaults-and-checklists.md](19-golden-defaults-and-checklists.md) is 10 minutes). The
+   server asks clients to reconnect, and on reconnect the client re-resolves DNS and learns about the
+   new pods. Without it, a round-robin client keeps the pod list it resolved at startup, and scale-out
+   is invisible to it just as before.
+
+Inside the mesh, make sure ports declare their protocol (`name: grpc-...` or `appProtocol: grpc`) so
+that Envoy balances per request. ⚠️ Do not "fix" imbalance by forcing a new connection per request;
+that spreads load but pays a TCP and TLS handshake on every call and exhausts ports and conntrack
+entries, which trades this problem for `L-01`.
 
 ### S-05 · kube-proxy sync falls behind at scale
 
@@ -511,19 +534,15 @@ kubectl --context use1-prod-a -n kube-system logs ds/kube-proxy --tail=200 | gre
 kubectl --context use1-prod-a -n kube-system top pods -l k8s-app=kube-proxy | sort -k2 -h | tail
 ```
 
-**Recover.** Slow down the source of churn (pause rollouts), and lift kube-proxy's CPU limit so that it
-is not throttled.
+**Recover.** Slow down the source of churn (pause rollouts), and lift kube-proxy's CPU limit so that it is not throttled.
 
-**Prevent.** Give kube-proxy CPU requests sized for its peak work and no CPU limit. Alert on
-network-programming latency per node. Move to nftables mode or an eBPF dataplane once the cluster
-reaches thousands of endpoints with frequent churn. Keep the `preStop` sleep from `S-03` longer than
+**Prevent.** Give kube-proxy CPU requests sized for its peak work and no CPU limit. Alert on  
+network-programming latency per node. Move to nftables mode or an eBPF dataplane once the cluster reaches thousands of endpoints with frequent churn. Keep the `preStop` sleep from `S-03` longer than
 the realistic worst case, not just the normal p99.
 
 ### S-06 · Topology-aware routing overloads one zone
 
-**What you see.** In `use1-pci`, `risk-score` pods in `use1-az1` run hot and slow while those in the
-other zones are lightly loaded. The autoscaler, which scales on the *average* CPU of all pods, does not
-react. It began when `trafficDistribution: PreferClose` was set on the Service to save cross-zone
+**What you see.** In `use1-pci`, `risk-score` pods in `use1-az1` run hot and slow while those in the other zones are lightly loaded. The autoscaler, which scales on the *average* CPU of all pods, does not react. It began when `trafficDistribution: PreferClose` was set on the Service to save cross-zone
 cost.
 
 **Mechanism.** `PreferClose` sends each zone's callers only to that zone's endpoints, with no regard to
@@ -562,9 +581,7 @@ balancing with outlier detection, which can move traffic away from overloaded en
 
 ### S-07 · Hairpin traffic: a pod calling its own Service fails
 
-**What you see.** `catalog-indexer`, which runs outside the mesh with 4 replicas, hands work between its
-own pods by calling its own Service. About **one call in four** fails with a timeout. In staging, with
-2 replicas, it is one in two. In the platform team's load test with 40 replicas, they never noticed it.
+**What you see.** `catalog-indexer`, which runs outside the mesh with 4 replicas, hands work between its own pods by calling its own Service. About **one call in four** fails with a timeout. In staging, with 2 replicas, it is one in two. In the platform team's load test with 40 replicas, they never noticed it.
 
 **Mechanism.** When kube-proxy's random choice picks the calling pod itself, the packet would go out
 and come straight back to the same pod. kube-proxy marks such packets for masquerade (the
@@ -632,19 +649,26 @@ supports it.
 ## What to take away
 
 1. **A Service is a stable name over a changing list.** The EndpointSlice is the list; kube-proxy, CoreDNS,
+
    Cilium, the load balancer controller and every cluster's istiod each keep their own copy.
 2. **Readiness decides membership.** A running pod that fails readiness receives no new traffic; an
+
    empty or all-unready slice is the most common "the Service is down".
 3. **kube-proxy chooses per connection.** Long-lived connections stay where they started; scaling out
+
    does not move them. The mesh balances per request, but only for ports it recognises as HTTP or gRPC.
 4. **Every copy of the list updates at its own pace.** Copperline's slowest reader converges in 1.4
+
    seconds at p99; a pod that exits on SIGTERM without waiting puts about 140 calls at risk each time.
-   A `preStop` sleep longer than the slowest reader is the fix.
+       A `preStop` sleep longer than the slowest reader is the fix.
 5. **Rule count matters for updates, not lookups.** At 28,000 rules, the cost is the time to write
+
    them; nftables mode and eBPF dataplanes remove most of it.
 6. **Same-zone preference has no load awareness.** A 6/3/3 caller spread with 2/2/2 endpoints overloads
+
    one zone by 1.5× while the average looks normal.
 7. **Traffic that arrives from a node address** — hairpin, probes, node ports — is invisible to
+
    pod-selector policy, and fails at a rate of one over the replica count in the hairpin case.
 
 Next: [05-dns-inside-the-cluster.md](05-dns-inside-the-cluster.md), which explains how names become

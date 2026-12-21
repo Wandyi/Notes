@@ -29,25 +29,30 @@ and what changes each one.
 When `checkout-svc` asks for `inventory-svc.inventory`, these are the pieces involved, in order:
 
 1. **The stub resolver.** This is the code inside your process that sends DNS queries. In most
+
    containers it is the GNU C library (**glibc**), whose behaviour is controlled by the file
-   `/etc/resolv.conf`. Images built on Alpine Linux use **musl** instead, which behaves differently
-   in ways that matter below. Go programs usually use Go's own resolver, which reads the same file
-   and mostly follows the same rules. "Stub" means it does not do the hard work of DNS itself; it
-   asks a server and waits.
+    `/etc/resolv.conf`. Images built on Alpine Linux use **musl** instead, which behaves differently
+    in ways that matter below. Go programs usually use Go's own resolver, which reads the same file
+    and mostly follows the same rules. "Stub" means it ++does not do the hard work of DNS itself; it
+    asks a server and waits.++
 2. **The sidecar's DNS proxy (optional).** At Copperline, Istio's DNS proxying is on (doc 01). The
+
    sidecar's iptables rules redirect the pod's outgoing DNS queries to a small DNS server inside the
-   Envoy sidecar's agent, which answers names it knows from the mesh and forwards everything else.
+    Envoy sidecar's agent, which answers names it knows from the mesh and forwards everything else.
 3. **A node-local cache (optional).** **NodeLocal DNSCache** is a DNS cache that runs as a DaemonSet
+
    — one copy on every node — so that queries never leave the node when the answer is cached.
-   Copperline did not run it when doc 01's numbers were measured; this doc explains why it should.
+    Copperline did not run it when doc 01's numbers were measured; this doc explains why it should.
 4. **CoreDNS.** The cluster's DNS server. It runs as a Deployment (six replicas in each US cluster)
+
    behind a Service named `kube-dns` in the `kube-system` namespace, whose ClusterIP —
-   `172.20.0.10` on Copperline's EKS clusters — is the `nameserver` line in every pod's
-   `resolv.conf`. CoreDNS answers `cluster.local` names itself, from its watch of Services and
-   EndpointSlices, and forwards all other names.
+    `172.20.0.10` on Copperline's EKS clusters — is the `nameserver` line in every pod's
+    `resolv.conf`. CoreDNS answers `cluster.local` names itself, from its watch of Services and
+    EndpointSlices, and forwards all other names.
 5. **The upstream resolver.** On AWS this is the **Route 53 Resolver**, also called the "Amazon
+
    provided DNS" or the VPC resolver, reachable at the VPC's base address plus two (`10.10.0.2` in
-   `use1-prod-a`) and at `169.254.169.253`. It resolves internet names and private hosted zones.
+    `use1-prod-a`) and at `169.254.169.253`. It resolves internet names and private hosted zones.
 
 ```mermaid
 flowchart LR
@@ -83,13 +88,13 @@ options ndots:5
 
 Three lines, three ideas:
 
-- **`nameserver`** is the server to ask. One address, the `kube-dns` ClusterIP.
-- **`search`** is a list of suffixes the resolver may append to a name. The first three are added by
-  the kubelet, built from the pod's namespace; the last, `ec2.internal`, is inherited from the
-  node's own `resolv.conf` (in `euw1-prod-a` it is `eu-west-1.compute.internal`).
-- **`ndots:5`** is the rule for *when* to use the search list: **if the name contains fewer than
-  five dots, try it with each search suffix first, in order, and only after all of those fail, try
-  the name exactly as written.** If the name has five or more dots, try it as written first.
+- `nameserver` is the server to ask. One address, the `kube-dns` ClusterIP.
+- `search` is a list of suffixes the resolver may append to a name. The first three are added by
+the kubelet, built from the pod's namespace; the last, `ec2.internal`, is inherited from the
+node's own `resolv.conf` (in `euw1-prod-a` it is `eu-west-1.compute.internal`).
+- `ndots:5` is the rule for *when* to use the search list: **if the name contains fewer than
+five dots, try it with each search suffix first, in order, and only after all of those fail, try
+the name exactly as written.** If the name has five or more dots, try it as written first.
 
 There is one escape: a name that ends with a dot, such as `sqs.us-east-1.amazonaws.com.`, is called
 **fully qualified**, and the resolver never applies the search list to it.
@@ -127,7 +132,7 @@ conntrack entry and a unit of CoreDNS work.
 Doc 01 split the 4,100 lookups per second in a US cluster into two groups. Walk through one of each
 by hand, from a pod in the `checkout` namespace.
 
-**A short in-cluster name, `inventory-svc.inventory`** (one dot, fewer than five, so search first):
+**A short in-cluster name,** `inventory-svc.inventory` (one dot, fewer than five, so search first):
 
 ```
 1. inventory-svc.inventory.checkout.svc.cluster.local   A + AAAA   → does not exist (NXDOMAIN)
@@ -137,7 +142,7 @@ by hand, from a pod in the `checkout` namespace.
 
 The resolver stops at the first suffix that produces an answer.
 
-**An external name, `sqs.us-east-1.amazonaws.com`** (three dots, fewer than five, so search first):
+**An external name,** `sqs.us-east-1.amazonaws.com` (three dots, fewer than five, so search first):
 
 ```
 1. sqs.us-east-1.amazonaws.com.checkout.svc.cluster.local   A + AAAA   → NXDOMAIN  (CoreDNS)
@@ -178,10 +183,10 @@ directly from inside the pod, without a packet leaving it. That is how
 Two things the proxy does **not** change:
 
 - **The stub resolver still applies the search list.** The proxy sees the same ten queries for
-  `sqs.us-east-1.amazonaws.com` that CoreDNS would have seen. It cannot answer external names, so it
-  forwards them, and the four upstream queries per external lookup still happen.
+`sqs.us-east-1.amazonaws.com` that CoreDNS would have seen. It cannot answer external names, so it
+forwards them, and the four upstream queries per external lookup still happen.
 - **Pods without a sidecar get none of it.** CronJobs that opt out of injection, host-network pods
-  and the `kube-system` agents all talk to CoreDNS directly.
+and the `kube-system` agents all talk to CoreDNS directly.
 
 So the proxy reduces CoreDNS's load for mesh names, but it does nothing for the external names,
 which are the expensive ones. The fixes for those live in the resolver configuration, below.
@@ -200,10 +205,10 @@ Change the configuration of `eta-svc` from `api.partner-maps.example` to
 
 - **Saving:** 8 of 10 queries for every external lookup that uses the dotted form.
 - **Cost:** you must change every configuration file and every library default. Some HTTP clients
-  and TLS libraries mishandle a trailing dot — they send it in the TLS SNI field or the `Host`
-  header, and the server rejects it. Test each client before rolling it out.
+and TLS libraries mishandle a trailing dot — they send it in the TLS SNI field or the `Host`
+header, and the server rejects it. Test each client before rolling it out.
 - **When not to use it:** when the names are buried in third-party SDKs you do not control, such as
-  the AWS SDK's own endpoint construction. That is most of Copperline's external traffic.
+the AWS SDK's own endpoint construction. That is most of Copperline's external traffic.
 
 ### Fix 2: lower `ndots` per pod with `dnsConfig`
 
@@ -232,12 +237,12 @@ Upstream per second:  4,100 × 0.4 × 2                                 = 3,280
 Halving `ndots` halves cluster-wide DNS traffic and halves upstream traffic.
 
 - **Cost:** short forms with two or more dots now go *out* before they go *in*. A pod that calls
-  `inventory-svc.inventory.svc` (two dots) sends that name to the VPC resolver first, gets
-  NXDOMAIN, and only then tries the search list. Nothing breaks, but that particular form becomes
-  slower. Copperline's rule is "in-cluster names are either `name.namespace` or the full
-  `name.namespace.svc.cluster.local`", which works with `ndots:2`.
+`inventory-svc.inventory.svc` (two dots) sends that name to the VPC resolver first, gets
+NXDOMAIN, and only then tries the search list. Nothing breaks, but that particular form becomes
+slower. Copperline's rule is "in-cluster names are either `name.namespace` or the full
+`name.namespace.svc.cluster.local`", which works with `ndots:2`.
 - **When not to use it:** for workloads that address StatefulSet pods by short names such as
-  `search-0.search-svc.search.svc`. Give those the full name instead.
+`search-0.search-svc.search.svc`. Give those the full name instead.
 
 ### Fix 3: let CoreDNS walk the search path (`autopath`)
 
@@ -246,10 +251,10 @@ out which namespace the asking pod is in, walks the search list itself, and retu
 answer immediately — so the client stops after one round trip.
 
 - **Cost:** CoreDNS has to know which pod an address belongs to, which requires the `pods verified`
-  mode of the `kubernetes` plugin — CoreDNS then watches every pod in the cluster. With 9,600 pods
-  per US cluster and frequent churn, that is a meaningful amount of memory and API-server watch
-  traffic for each of the six replicas. It also only helps queries that reach CoreDNS, not those
-  answered by the sidecar proxy.
+mode of the `kubernetes` plugin — CoreDNS then watches every pod in the cluster. With 9,600 pods
+per US cluster and frequent churn, that is a meaningful amount of memory and API-server watch
+traffic for each of the six replicas. It also only helps queries that reach CoreDNS, not those
+answered by the sidecar proxy.
 - **When not to use it:** large clusters with high pod churn. Copperline tested it and rejected it.
 
 ### Fix 4: put a cache on every node (NodeLocal DNSCache)
@@ -275,17 +280,19 @@ the cluster. Pods do not need a new `resolv.conf`.
 The cache then does three things differently from a pod talking to CoreDNS directly:
 
 1. **It answers from its own cache** when it can, on the same node. A cached answer never crosses
+
    the network.
-2. **For `cluster.local` names it asks CoreDNS over TCP**, not UDP. A TCP connection is one
+2. **For** `cluster.local` **names it asks CoreDNS over TCP**, not UDP. A TCP connection is one
+
    long-lived conntrack entry, not one entry per query.
 3. **For external names it asks the VPC resolver directly**, from the node's own network interface.
 
-And it installs **`NOTRACK` rules**: netfilter rules that tell conntrack not to track DNS packets
+And it installs `NOTRACK` **rules**: netfilter rules that tell conntrack not to track DNS packets
 between pods and the local cache at all.
 
 ### What each of those buys, in Copperline's numbers
 
-**Upstream packet limit (`D-06`).** Without the cache, all external queries funnel through six
+**Upstream packet limit (**`D-06`**).** Without the cache, all external queries funnel through six
 CoreDNS pods, each with one network interface's 1,024-packet allowance. With the cache, they leave
 from 150 nodes:
 
@@ -297,11 +304,11 @@ Spread over 150 nodes (NodeLocal):                  6,560 ÷ 150   ≈ 44 per in
 
 Even with every cache empty at once, no interface comes close to the limit.
 
-**The conntrack race (`D-02`).** The race described below needs two UDP packets racing through
+**The conntrack race (**`D-02`**).** The race described below needs two UDP packets racing through
 conntrack's address rewriting. `NOTRACK` removes conntrack from the pod-to-cache path, and TCP to
 CoreDNS removes the race from the cache-to-CoreDNS path.
 
-**Conntrack table pressure (`L-01`).** Every UDP DNS query through a ClusterIP creates a conntrack
+**Conntrack table pressure (**`L-01`**).** Every UDP DNS query through a ClusterIP creates a conntrack
 entry that lives about 30 seconds (the kernel's default for UDP flows that saw a reply, and longer
 for "assured" flows). At 26,240 queries per second across 150 nodes:
 
@@ -316,13 +323,13 @@ during a retry storm, when every timeout produces another query. NodeLocal remov
 ### What it costs
 
 - **Memory and CPU on every node**: one more DaemonSet pod. Copperline sized it at 50 millicores
-  and 64 MiB requested per node (introduced here) — on 150 nodes, 7.5 vCPU and about 9.4 GiB per
-  US cluster.
+and 64 MiB requested per node (introduced here) — on 150 nodes, 7.5 vCPU and about 9.4 GiB per
+US cluster.
 - **A new single point of failure per node.** If the cache on a node fails badly, every pod on that
-  node loses DNS. That is `D-07`, and it is the reason to understand the failure behaviour before
-  you deploy it.
+node loses DNS. That is `D-07`, and it is the reason to understand the failure behaviour before
+you deploy it.
 - **Policy work.** The cache runs on the host network, so NetworkPolicies that allow "egress to
-  CoreDNS pods" no longer describe the path pods actually use (`D-04`).
+CoreDNS pods" no longer describe the path pods actually use (`D-04`).
 
 **When not to use it:** small clusters where CoreDNS handles a few hundred queries per second and
 no limit is anywhere near. Below that scale, its failure mode costs more than it saves.
@@ -335,10 +342,10 @@ A DNS answer carries a **TTL** (time to live): the number of seconds a cache may
 at least four caches between your code and the truth, and each has its own idea of how long to
 keep an answer.
 
-**CoreDNS's `kubernetes` plugin** gives cluster answers a TTL of **5 seconds** by default. Short,
+**CoreDNS's** `kubernetes` **plugin** gives cluster answers a TTL of **5 seconds** by default. Short,
 because pods come and go.
 
-**CoreDNS's `cache` plugin** caches forwarded (external) answers. Copperline's Corefile — the EKS
+**CoreDNS's** `cache` **plugin** caches forwarded (external) answers. Copperline's Corefile — the EKS
 default — says `cache 30`, which caps any cached answer at 30 seconds. It also caches **negative
 answers** (NXDOMAIN: "this name does not exist") up to the same cap. Negative caching is why the 69%
 of wasted queries are cheap for CoreDNS: after the first `sqs.us-east-1.amazonaws.com.ec2.internal`
@@ -389,24 +396,24 @@ default, which is short enough to read in full:
 }
 ```
 
-- **`errors`** logs errors. Only errors: by default CoreDNS does not log queries.
-- **`health` with `lameduck 5s`** — when CoreDNS is told to stop, it keeps answering for five more
-  seconds while it reports itself unhealthy, so that kube-proxy has time to remove it from the
-  `kube-dns` endpoints before it stops answering. This is the DNS version of the termination
-  problem in doc 06 (`N-02`).
-- **`ready`** serves the readiness probe; a CoreDNS pod is ready only when its plugins (in
-  particular the `kubernetes` watch) are ready.
-- **`kubernetes cluster.local …`** answers names in `cluster.local` and reverse lookups, from its
-  watch of Services and EndpointSlices. `pods insecure` lets it answer pod-address names
-  (`100-64-37-12.checkout.pod.cluster.local`) without checking that such a pod exists.
-- **`prometheus :9153`** exposes metrics, which are your main window into DNS (doc 15).
-- **`forward . /etc/resolv.conf`** sends every other name to the servers listed in the *CoreDNS
-  pod's* `resolv.conf` — the VPC resolver.
-- **`cache 30`** caps cached answers at 30 seconds.
-- **`loop`** detects forwarding loops (CoreDNS forwarding to itself) and stops the server if it finds
-  one — a common failure when a node's `resolv.conf` points at a local cache that points back.
-- **`reload`** re-reads the Corefile when the ConfigMap changes.
-- **`loadbalance`** shuffles the order of addresses in answers.
+- `errors` logs errors. Only errors: by default CoreDNS does not log queries.
+- `health` **with** `lameduck 5s` — when CoreDNS is told to stop, it keeps answering for five more
+seconds while it reports itself unhealthy, so that kube-proxy has time to remove it from the
+`kube-dns` endpoints before it stops answering. This is the DNS version of the termination
+problem in doc 06 (`N-02`).
+- `ready` serves the readiness probe; a CoreDNS pod is ready only when its plugins (in
+particular the `kubernetes` watch) are ready.
+- `kubernetes cluster.local …` answers names in `cluster.local` and reverse lookups, from its
+watch of Services and EndpointSlices. `pods insecure` lets it answer pod-address names
+(`100-64-37-12.checkout.pod.cluster.local`) without checking that such a pod exists.
+- `prometheus :9153` exposes metrics, which are your main window into DNS (doc 15).
+- `forward . /etc/resolv.conf` sends every other name to the servers listed in the *CoreDNS
+pod's* `resolv.conf` — the VPC resolver.
+- `cache 30` caps cached answers at 30 seconds.
+- `loop` detects forwarding loops (CoreDNS forwarding to itself) and stops the server if it finds
+one — a common failure when a node's `resolv.conf` points at a local cache that points back.
+- `reload` re-reads the Corefile when the ConfigMap changes.
+- `loadbalance` shuffles the order of addresses in answers.
 
 When you debug DNS, the first question about CoreDNS is usually "which of these plugins answered,
 and what did it say?" — and since only errors are logged by default, you answer it with metrics,
@@ -416,7 +423,7 @@ or by temporarily adding the `log` plugin to one replica (doc 14).
 
 ## Who sees what: DNS policies
 
-Every pod has a **`dnsPolicy`** that decides which `resolv.conf` the kubelet writes:
+Every pod has a `dnsPolicy` that decides which `resolv.conf` the kubelet writes:
 
 | `dnsPolicy` | `resolv.conf` written | Used by |
 |---|---|---|
@@ -528,14 +535,17 @@ their dependencies at once.
 about **0.45 vCPU per replica** at that load (introduced here). Three things push a replica over:
 
 1. **CPU limits.** If the CoreDNS Deployment has a CPU *limit*, the kernel throttles it in 100 ms
+
    periods when it exceeds that limit, and every query that arrives during a throttled slice waits.
-   The usage graph shows modest average CPU while latency is terrible, because the limit is hit in
-   short bursts.
+    The usage graph shows modest average CPU while latency is terrible, because the limit is hit in
+    short bursts.
 2. **Too few replicas for a surge.** A retry storm doubles or triples the query rate within
+
    seconds, faster than any autoscaler reacts.
 3. **Uneven spread.** kube-proxy spreads *connections*, and with UDP each query from a new source
+
    port is a new flow — but if two replicas share a node and that node is busy, both suffer. Spread
-   replicas across nodes and zones.
+    replicas across nodes and zones.
 
 **Confirm it.** CoreDNS's own metrics:
 
@@ -547,8 +557,7 @@ and the container's CPU throttling (`container_cpu_cfs_throttled_periods_total` 
 container). Rising request duration with low forward duration means CoreDNS itself is the
 bottleneck; rising forward duration means upstream is (see `D-06`).
 
-**Recover.** Scale CoreDNS (`kubectl --context use1-prod-a -n kube-system scale deploy/coredns
---replicas=10`) and remove any CPU limit. ⚠️ Do not *restart* all CoreDNS pods to "clear" the
+**Recover.** Scale CoreDNS (`kubectl --context use1-prod-a -n kube-system scale deploy/coredns --replicas=10`) and remove any CPU limit. ⚠️ Do not *restart* all CoreDNS pods to "clear" the
 problem: a restart empties every cache, and the cold caches send the full upstream load at once,
 turning `D-03` into `D-06`.
 
@@ -777,24 +786,32 @@ use `Default`, since it cannot depend on itself).
 ## What to take away
 
 1. **A DNS lookup in a pod is not one query.** With `ndots:5` and parallel `A`/`AAAA`, Copperline's
+
    4,100 lookups per second become 26,240 queries, 69% of them for names that do not exist, and
-   external names pay the most: 10 queries each, four of them sent upstream.
+    external names pay the most: 10 queries each, four of them sent upstream.
 2. **The search list is applied by your process, not by CoreDNS.** Istio's DNS proxy answers mesh
+
    names inside the pod but does not reduce the queries for external names; only resolver
-   configuration does.
-3. **`ndots:2` halves DNS traffic** (26,240 to 13,120 queries per second) at the cost of one
+    configuration does.
+3. `ndots:2` **halves DNS traffic** (26,240 to 13,120 queries per second) at the cost of one
+
    discipline: write in-cluster names as `name.namespace` or in full.
 4. **Several DNS failures are really netfilter failures.** The five-second stall (`D-02`) is a
+
    conntrack race on two simultaneous UDP packets; it disappears when DNS stops going through
-   conntrack.
+    conntrack.
 5. **DNS limits are per interface.** Six CoreDNS pods share 6,560 upstream queries per second on
+
    six interfaces — 1,093 each when caches are empty, over AWS's 1,024. NodeLocal DNSCache spreads
-   that over 150 nodes, 44 each.
+    that over 150 nodes, 44 each.
 6. **Every cache has its own TTL**, and the application's runtime is the one most likely to ignore
+
    the record's. A Java image that caches forever will keep talking to a replaced pod.
 7. **Restarting CoreDNS is not a neutral action.** It empties caches and multiplies upstream traffic;
+
    roll it slowly and never restart all replicas at once during an incident.
 8. **Default-deny egress must allow DNS** over UDP and TCP, to wherever pods actually send it —
+
    including a node-local cache on the host network.
 
 Next: [06-ingress-gateway-api-and-north-south-traffic.md](06-ingress-gateway-api-and-north-south-traffic.md),

@@ -24,7 +24,7 @@ The idea the doc keeps returning to:
 > request was allowed through — so every shortcut taken at the boundary is inherited by every
 > service behind it.**
 
-This doc owns the **`T-`** scenarios, `T-01` to `T-08`. For AWS depth — ACM renewal mechanics, ALB
+This doc owns the `T-` scenarios, `T-01` to `T-08`. For AWS depth — ACM renewal mechanics, ALB
 security policies, ALB mutual TLS, WAF and Shield — see
 [`../AWSLoadBalancingAutoscaling/08-tls-certificates-and-edge-security.md`](../AWSLoadBalancingAutoscaling/08-tls-certificates-and-edge-security.md);
 ⚠️ that collection's `T-` IDs mean different things, so citations name the collection.
@@ -33,7 +33,7 @@ security policies, ALB mutual TLS, WAF and Shield — see
 
 ## Three places TLS can end
 
-**TLS** (Transport Layer Security) wraps a TCP connection in encryption and proves to the client that
+**TLS** (Transport Layer Security) wraps a TCP connection in encryption and proes to the client that  
 it is talking to the server it asked for. The proof is a **certificate**: a public key plus a name,
 signed by a certificate authority the client trusts. The server proves it owns the certificate by
 signing part of the handshake with the matching **private key**. Whoever holds the private key is,
@@ -73,7 +73,7 @@ completes the handshake. The load balancer is now a layer-4 device for this traf
 connections but not requests, and it can see only what is visible in the clear part of the
 handshake — chiefly the **SNI** (Server Name Indication, the hostname the client asks for, sent
 unencrypted in the first message). Use it when the backend must see the client's TLS session
-itself: when the backend verifies client certificates, when end-to-end encryption is a contractual
+itself: when the backend verifies client certificates, when **end-to-end encryption is a contractual**
 promise, or when the load balancer should never hold the key.
 
 **Re-encrypt.** The load balancer terminates the client's TLS, does its layer-7 work, and opens a
@@ -119,17 +119,20 @@ sequenceDiagram
 Three kinds of work happen, and they cost very different amounts:
 
 1. **Key exchange (ECDHE).** Client and server each generate a temporary key pair and combine them
+
    into a shared secret that nobody watching the wire can compute. Because the keys are thrown away
-   afterwards, recording the traffic and stealing the server's private key later does not decrypt
-   it — that property is **forward secrecy**. With the X25519 curve this costs the server two fast
-   elliptic-curve operations.
+    afterwards, recording the traffic and stealing the server's private key later does not decrypt
+    it — that property is **forward secrecy**. With the X25519 curve this costs the server two fast
+    elliptic-curve operations.
 2. **Authentication (the signature).** The server signs the handshake transcript with its
+
    certificate's private key, in the `CertificateVerify` message. This is the expensive step, and its
-   cost depends almost entirely on the **key type** of the certificate. It happens only on a
-   **full** handshake.
+    cost depends almost entirely on the **key type** of the certificate. It happens only on a
+    **full** handshake.
 3. **Bulk encryption.** After the handshake, every byte is encrypted with a symmetric cipher.
+
    Modern CPUs have instructions for AES and encrypt several gigabytes per second per core, so for
-   Larkspur's 180 MB/s (doc 01) bulk encryption is a rounding error.
+    Larkspur's 180 MB/s (doc 01) bulk encryption is a rounding error.
 
 So the CPU question reduces to: how many full handshakes per second, times the cost of one
 signature with your key type.
@@ -204,10 +207,10 @@ All 12 dc-east nodes restart together; all 125,000 clients reconnect within ~5 s
                         125,000 ÷ 5 s ÷ 12  ≈ 2,083 /s    1.77 / 0.44 / 8.75 cores
 ```
 
-At the bottom row, an RSA-4096 certificate turns a restart into about nine cores of pure handshake
-work per node, on machines that normally spend about a third of one core on it. What happens next is the
+At the bottom row, an RSA-4096 certificate turns a restart into about ++nine cores of pure handshake
+work per node++, on machines that normally spend about a third of one core on it. What happens next is the
 part that turns a spike into an outage: handshakes queue behind each other, clients' handshake
-timeouts fire after a few seconds, clients retry — and every retry is another full handshake. The
+timeouts fire after a few seconds, ++clients retry — and every retry is another full handshake++. The
 storm sustains itself after its cause is gone. That is `T-02`. The mitigations are visible in the
 table: keep resumption working (next section), prefer ECDSA certificates, and never restart every
 node at once ([doc 16](16-failure-modes-and-the-operations-playbook.md)'s `O-04`).
@@ -287,10 +290,10 @@ Managed load balancers (ALB, NLB TLS listeners) handle ticket keys for you.
 ⚠️ Two ways to lose resumption without noticing, both of which feed `T-02`:
 
 - **A deploy that regenerates keys.** If the shared key file is missing from a new node image, or a
-  restart falls back to a random key, every outstanding ticket becomes undecryptable at once.
+restart falls back to a random key, every outstanding ticket becomes undecryptable at once.
 - **A load-balancer change that reshuffles clients.** Moving from 12 to 16 nodes, or changing the
-  layer-4 hash, does not break resumption *if* keys are shared — and drops it to near zero if they
-  are not.
+layer-4 hash, does not break resumption *if* keys are shared — and drops it to near zero if they
+are not.
 
 Watch the resumption rate as a first-class metric. HAProxy reports it in `show info` as
 `SslFrontendSessionReuse_pct`, alongside `SslFrontendKeyRate` (full handshakes per second, the
@@ -327,11 +330,11 @@ certificate; it is sent to the wrong backend.
 Rules that prevent most SNI trouble:
 
 - Make the default certificate the one for your highest-traffic name — `api.larkspur.example` —
-  so a client without SNI at least gets the right certificate for the most likely destination.
+so a client without SNI at least gets the right certificate for the most likely destination.
 - Where an unknown name should be refused rather than served a default, HAProxy's `strict-sni`
-  rejects handshakes whose SNI matches no loaded certificate.
+rejects handshakes whose SNI matches no loaded certificate.
 - Log the SNI value (`ssl_fc_sni` in HAProxy) so you can count how many connections arrive without
-  one before deciding.
+one before deciding.
 
 ---
 
@@ -357,16 +360,16 @@ Renewals per year                         6 × 365 ÷ 40                        
 A weekly manual task with a hard deadline will be missed. Automate every one of them:
 
 - **ACME** is the protocol Let's Encrypt and other authorities use to issue and renew certificates
-  automatically; a client on (or near) the load balancer proves control of the domain and fetches
-  the new certificate before the old one expires.
+automatically; a client on (or near) the load balancer proves control of the domain and fetches
+the new certificate before the old one expires.
 - **AWS Certificate Manager (ACM)** issues and renews certificates for ALB, NLB and CloudFront, as
-  long as its DNS validation record stays in place. Certificates you *import* into ACM are never
-  renewed by ACM. The AWS collection's doc 08 covers both failure modes.
+long as its DNS validation record stays in place. Certificates you *import* into ACM are never
+renewed by ACM. The AWS collection's doc 08 covers both failure modes.
 - **Loading the new certificate without dropping connections.** HAProxy can replace a certificate
-  in a running process through its runtime API (`set ssl cert` followed by `commit ssl cert`);
-  Envoy fetches certificates dynamically through its secret discovery service; NGINX picks up new
-  files on reload. A process restart works too, but see `T-02` for what restarting every node at once
-  does.
+in a running process through its runtime API (`set ssl cert` followed by `commit ssl cert`);
+Envoy fetches certificates dynamically through its secret discovery service; NGINX picks up new
+files on reload. A process restart works too, but see `T-02` for what restarting every node at once
+does.
 
 And monitor from the outside, the way a client sees it, for every hostname on every endpoint —
 including the standby nodes doc 10 warns about, and `sync-gw` in the data centres, which holds its
@@ -425,13 +428,13 @@ frontend api_https
 header deletion is mandatory rather than defensive. Two further things must also hold:
 
 - **Revocation.** When a customer reports a leaked private key, Larkspur's CA revokes the
-  certificate — but revocation only takes effect where something checks it. A load balancer that
-  verifies signatures but never loads the CA's revocation list (`crl-file` above) keeps accepting the
-  leaked certificate until it expires. Distribute the revocation list to every node, refresh it on a
-  schedule, and alert if it goes stale.
+certificate — but revocation only takes effect where something checks it. A load balancer that
+verifies signatures but never loads the CA's revocation list (`crl-file` above) keeps accepting the
+leaked certificate until it expires. Distribute the revocation list to every node, refresh it on a
+schedule, and alert if it goes stale.
 - **The backend must only accept those headers from the load balancer.** If `docs-api` is reachable
-  directly — from another service, or from outside — the headers prove nothing. That is the origin
-  question at the end of this doc.
+directly — from another service, or from outside — the headers prove nothing. That is the origin
+question at the end of this doc.
 
 On AWS, an ALB supports mTLS in two modes: *verify*, where the ALB checks the client certificate
 against a trust store (with optional revocation lists) and passes the verified details in headers,
@@ -466,6 +469,7 @@ of the change, each with a support ticket and some with contracts. The playbook 
 1. Measure, by client identity, for at least a week (monthly batch jobs exist).
 2. Contact each affected customer with a date.
 3. If some cannot upgrade in time, give them a temporary separate hostname with the old policy, so
+
    the main hostname can be tightened on schedule, and put an expiry date on the exception.
 4. Change the policy, then watch handshake failures by client identity for the first days.
 
@@ -570,14 +574,17 @@ protections in front of it — is `T-07`.
 The defences, from strongest to weakest:
 
 1. **Network reachability.** The origin accepts connections only from the load balancer. In the data
+
    centres that is a firewall rule allowing only the HAProxy nodes to reach the backends. On AWS, the
-   backends' security group allows inbound traffic only from the ALB's security group; an ALB that
-   sits behind a CDN allows only the CDN's published address ranges (AWS publishes a managed prefix
-   list for CloudFront).
+    backends' security group allows inbound traffic only from the ALB's security group; an ALB that
+    sits behind a CDN allows only the CDN's published address ranges (AWS publishes a managed prefix
+    list for CloudFront).
 2. **A secret the load balancer adds.** The CDN or front load balancer adds a header with a secret
+
    value, and the origin rejects requests without it. Rotate the secret like a password. It is a
-   useful second layer, but on its own it is only as good as the secret's confidentiality.
+    useful second layer, but on its own it is only as good as the secret's confidentiality.
 3. **Authentication at the origin**, such as mTLS from the load balancer to the backend, so that only
+
    holders of the load balancer's client certificate are accepted.
 
 Larkspur's version of the bypass came from its migration, not from a misconfiguration anyone made on
@@ -804,32 +811,42 @@ capacity held in reserve, and maintaining the integration allowlist.
 ## What to take away
 
 1. **Terminate, pass through, or re-encrypt is a choice about what the load balancer can see and
+
    where the private key lives.** Layer-7 routing needs termination; end-to-end promises need
-   passthrough or re-encryption; re-encryption without verification protects only against
-   eavesdropping.
+    passthrough or re-encryption; re-encryption without verification protects only against
+    eavesdropping.
 2. **A handshake's CPU is almost all the signature, and the certificate's key type sets it.**
+
    RSA-2048 costs about 20 times ECDSA P-256 to sign — measure with `openssl speed` on your own
-   hardware — and RSA-4096 several times more again.
+    hardware — and RSA-4096 several times more again.
 3. **At steady state, handshakes are cheap; in storms, they are the bottleneck.** Larkspur's 87 full
+
    handshakes per second per HAProxy node cost under a tenth of a core, but a restart of every node
-   with lost resumption asks for about 2,083 per second per node.
+    with lost resumption asks for about 2,083 per second per node.
 4. **Resumption only works if every node can decrypt every ticket.** With 12 nodes and unshared keys,
+
    a 60% resumption rate becomes 5%. Share ticket keys across nodes and sites, rotate them, and watch
-   the resumption rate as a metric.
+    the resumption rate as a metric.
 5. **The default certificate is what clients without SNI see.** Choose it on purpose and log missing
+
    SNI.
 6. **Certificate expiry is a hard cliff, and lifetimes are shrinking to 47 days.** Automate every
+
    certificate, including the ones on the endpoints nobody remembers, and monitor expiry from
-   outside on every node.
+    outside on every node.
 7. **A load balancer that forwards client identity must delete incoming copies of the identity
+
    headers first,** and must load the revocation list, or mTLS proves nothing to the backend.
 8. **Measure who negotiates which TLS version before tightening policy.** 0.3% of connections can be
+
    14 customers.
 9. **Each kind of attack has a defence at its own layer.** Rate limits keyed on IP addresses will block
+
    your largest customers before they block an attacker; key them on identity where you can.
 10. **The shield only protects traffic that passes through it.** Origins must accept connections only
+
     from the load balancer, and every old path — including the ones left up for rollback — is part
-    of the attack surface.
+      of the attack surface.
 
 Next: [10-high-availability-of-the-load-balancer-tier.md](10-high-availability-of-the-load-balancer-tier.md),
 which asks what happens when the load balancer itself fails, and how a tier of load balancers is

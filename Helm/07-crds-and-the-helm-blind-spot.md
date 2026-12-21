@@ -2,7 +2,7 @@
 
 Helm has one documented, deliberate, unconfigurable refusal:
 
-> **Helm installs the contents of `crds/` on first install, and then never touches them again.**
+> **Helm installs the contents of** `crds/` **on first install, and then never touches them again.**
 > Not on `helm upgrade`. Not on `helm rollback`. Not on `helm uninstall`.
 
 This is not a limitation waiting to be fixed. It is a decision, and the reasoning behind it is
@@ -87,7 +87,7 @@ default.
 guarantee is gone (CRDs sort before most things in the kind order but still inside the manifest, so
 `--wait` and hook interleaving can bite).
 
-**Mitigate the uninstall risk with `resource-policy: keep`:**
+**Mitigate the uninstall risk with** `resource-policy: keep`**:**
 
 ```yaml
 {{- if .Values.installCRDs }}
@@ -165,10 +165,14 @@ flowchart TD
     Q3 -->|no| A2
 ```
 
+
+
 The question in the middle is the important one. **A CRD whose kind is used by more than one
 release is shared infrastructure**, and shared infrastructure does not belong inside one release.
 
 ## The `C-` failure catalogue
+
+
 
 ### C-01 · The chart upgraded and the CRD did not
 
@@ -270,7 +274,7 @@ helm get manifest "$REL" -n "$NS" \
     done
 ```
 
-⚠️ **Run this before every `helm uninstall` of anything that ships CRDs.** It is the difference
+⚠️ **Run this before every** `helm uninstall` **of anything that ships CRDs.** It is the difference
 between an uninstall and an incident, and it is two commands.
 
 **Recover.** Reapply the CRDs, then recreate every custom resource. For CRs created by charts, that
@@ -313,7 +317,7 @@ in a separate release, or outside Helm.
 the separate CRD apply. The existing clusters were fine because the CRDs were already there; the
 new cluster was not.
 
-**Prevent.** ⚠️ **`--skip-crds` is half a change.** The other half is a CRD apply step that runs
+**Prevent.** ⚠️ `--skip-crds` **is half a change.** The other half is a CRD apply step that runs
 first, and it belongs in the same commit. A cluster-bootstrap test — build a fresh `kind` cluster
 and run your whole install sequence in CI, weekly — is the only thing that reliably catches this
 class, because every incremental change works on an existing cluster.
@@ -380,13 +384,13 @@ Helm excludes kept resources from its deletion and update path.
 and write through a pod. That creates two ordering hazards:
 
 - **On install or upgrade**, the CRD exists before the webhook pod is ready, so any read of that
-  kind in the window fails. Helm's `--wait` does not know about this, and a `post-install` hook
-  that reads a CR will fail.
+kind in the window fails. Helm's `--wait` does not know about this, and a `post-install` hook
+that reads a CR will fail.
 - **On uninstall**, deleting the webhook Deployment before the custom resources means the resources
-  can no longer be read or deleted, because conversion is impossible. Helm's delete order is
-  roughly the reverse of install order, which puts Deployment deletion before... nothing useful,
-  because the CRs are not in this release's manifest at all. So you get resources that cannot be
-  deleted and a namespace that will not terminate.
+can no longer be read or deleted, because conversion is impossible. Helm's delete order is
+roughly the reverse of install order, which puts Deployment deletion before... nothing useful,
+because the CRs are not in this release's manifest at all. So you get resources that cannot be
+deleted and a namespace that will not terminate.
 
 **Confirm it.**
 
@@ -500,28 +504,29 @@ environment, which removes the problem and is cheaper anyway.
 
 ## What to take away
 
-1. **Helm installs `crds/` once and never touches it again** — not on upgrade, rollback, or
-   uninstall. This is deliberate, because deleting a CRD deletes every resource of that kind
+1. **Helm installs** `crds/` **once and never touches it again** — not on upgrade, rollback, or
+  uninstall. This is deliberate, because deleting a CRD deletes every resource of that kind
    cluster-wide, and no package manager should do that as a side effect.
 2. **The consequence is that you own the CRD lifecycle.** The failure when you do not is silent in
-   both directions: no error on write, and the unknown field is pruned from what you read back.
+  both directions: no error on write, and the unknown field is pruned from what you read back.
 3. **A CRD used by more than one release is shared infrastructure** and does not belong inside one
-   release. That question — how many releases use this kind — is the one that decides your strategy.
+  release. That question — how many releases use this kind — is the one that decides your strategy.
 4. **Chart authors: `templates/` plus an `installCRDs` flag defaulting to false, plus
-   `helm.sh/resource-policy: keep`.** Upgrade works, uninstall does not destroy the cluster's data,
+  `helm.sh/resource-policy: keep`.** Upgrade works, uninstall does not destroy the cluster's data,
    and the orphan that blocks reinstall is the right thing to be stopped by.
 5. **Platform teams: take CRDs out of Helm.** `kubectl apply --server-side` from a pipeline with its
-   own change process. The argument is not technical — a schema change affects every team, so it
+  own change process. The argument is not technical — a schema change affects every team, so it
    should be visible to every team rather than arriving inside one team's chart bump.
-6. **`--server-side` is required, not optional.** Client-side apply stores the whole object in an
-   annotation, and large CRDs exceed the 256 KiB annotation cap.
-7. **`--skip-crds` is half a change.** The other half is the CRD apply step, in the same commit, and
-   a fresh-cluster bootstrap test is the only thing that catches the omission — because every
+6. `--server-side` **is required, not optional.** Client-side apply stores the whole object in an
+  annotation, and large CRDs exceed the 256 KiB annotation cap.
+7. `--skip-crds` **is half a change.** The other half is the CRD apply step, in the same commit, and
+  a fresh-cluster bootstrap test is the only thing that catches the omission — because every
    incremental change works on a cluster that already has them.
 8. **Before any `helm uninstall`, check whether the release owns CRDs and how many objects depend
-   on them.** Two commands, and it is the difference between an uninstall and an incident.
+  on them.** Two commands, and it is the difference between an uninstall and an incident.
 9. **Never roll a CRD schema back automatically.** Rollback is triggered by a failure with no human
-   deciding, and reverting a schema prunes fields from stored objects across the cluster.
+  deciding, and reverting a schema prunes fields from stored objects across the cluster.
 10. **Conversion webhooks make a CRD's readability depend on a running pod.** Delete the resources,
-    then the operator, then the CRDs — in that order — or you get objects that cannot be read and a
+  then the operator, then the CRDs — in that order — or you get objects that cannot be read and a
     namespace that will not terminate.
+

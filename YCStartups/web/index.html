@@ -1,0 +1,1386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Four years of YC, read from the directory</title>
+<meta name="claude:search" content="An analytical report on every Y Combinator batch from Winter 2023 to Fall 2026, built from exact counts read out of YC's own startup directory. It charts how the cohort mix shifted from B2B software to industrials, explains four distinct eras, grades the moats available in each sector, dissects twelve layers of the AI stack, and lists skills for a senior software engineer. Includes a searchable browser of around 200 sampled companies.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a single reading column on a cool page plane, with full-bleed
+   chart and table panels that break out of it; sticky section rail on wide screens. */
+:root {
+  color-scheme: light;
+  --plane:        #f4f6f8;
+  --surface:      #ffffff;
+  --surface-2:    #eef1f5;
+  --ink:          #14181f;
+  --ink-2:        #5b6472;
+  --ink-3:        #828c9b;
+  --line:         #e0e5ec;
+  --line-strong:  #c3cbd6;
+  --accent:       #1f5fd0;
+  --accent-wash:  #e8effc;
+
+  --series-1: #257de0;  /* B2B */
+  --series-2: #f47230;  /* Industrials */
+  --series-3: #00b894;  /* Healthcare */
+  --series-4: #f2a600;  /* Fintech */
+  --series-5: #ee7fac;  /* Consumer */
+  --series-6: #008a17;  /* Other */
+  --grid:     #e7eaef;
+  --baseline: #c2c9d3;
+  --st-good:     #0aac23;
+  --st-warning:  #fbb315;
+  --st-critical: #dc3c3d;
+
+  --display: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --plane:       #0b0d10;
+    --surface:     #17191d;
+    --surface-2:   #1f2329;
+    --ink:         #e9ecf0;
+    --ink-2:       #99a2ae;
+    --ink-3:       #78818e;
+    --line:        #272c34;
+    --line-strong: #3a414b;
+    --accent:      #6ba3ff;
+    --accent-wash: #16233a;
+
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
+    --grid:     #2a2f37;
+    --baseline: #474f59;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --plane:       #0b0d10;
+  --surface:     #17191d;
+  --surface-2:   #1f2329;
+  --ink:         #e9ecf0;
+  --ink-2:       #99a2ae;
+  --ink-3:       #78818e;
+  --line:        #272c34;
+  --line-strong: #3a414b;
+  --accent:      #6ba3ff;
+  --accent-wash: #16233a;
+
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --grid:     #2a2f37;
+  --baseline: #474f59;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--plane);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 16px;
+  line-height: 1.62;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4 { font-family: var(--display); font-weight: 600; text-wrap: balance; margin: 0; }
+p { margin: 0 0 1.1em; }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+/* ---------- shell ---------- */
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 20px; }
+.col { max-width: 660px; }
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+/* ---------- masthead ---------- */
+header.mast { padding: 56px 0 36px; border-bottom: 1px solid var(--line); }
+.eyebrow {
+  font-family: var(--mono); font-size: 11.5px; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--ink-2); margin: 0 0 16px;
+}
+h1 { font-size: clamp(32px, 5.2vw, 52px); line-height: 1.1; letter-spacing: -.015em; }
+.standfirst { font-size: 18.5px; color: var(--ink-2); margin-top: 18px; max-width: 640px; }
+.sourceline {
+  margin-top: 22px; font-family: var(--mono); font-size: 12px; color: var(--ink-3);
+}
+
+/* ---------- nav ---------- */
+nav.rail {
+  position: sticky; top: 0; z-index: 30;
+  background: color-mix(in srgb, var(--plane) 88%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+}
+nav.rail ul {
+  display: flex; gap: 4px; list-style: none; margin: 0; padding: 0;
+  overflow-x: auto; scrollbar-width: none;
+}
+nav.rail ul::-webkit-scrollbar { display: none; }
+nav.rail a {
+  display: block; padding: 11px 12px; font-size: 13.5px; color: var(--ink-2);
+  text-decoration: none; white-space: nowrap; border-bottom: 2px solid transparent;
+}
+nav.rail a:hover { color: var(--ink); }
+nav.rail a[aria-current="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+
+/* ---------- sections ---------- */
+section { padding: 52px 0; border-bottom: 1px solid var(--line); scroll-margin-top: 54px; }
+section:last-of-type { border-bottom: 0; }
+.sec-head { display: flex; gap: 14px; align-items: baseline; margin-bottom: 8px; }
+.sec-num {
+  font-family: var(--mono); font-size: 12px; color: var(--ink-3);
+  border: 1px solid var(--line-strong); border-radius: 4px; padding: 1px 6px;
+  flex: none;
+}
+h2 { font-size: clamp(23px, 3vw, 29px); letter-spacing: -.01em; }
+.lede { font-size: 17px; color: var(--ink-2); margin-top: 10px; max-width: 660px; }
+h3 { font-size: 19px; margin: 32px 0 10px; }
+h4 { font-size: 15.5px; font-family: var(--body); font-weight: 600; margin: 22px 0 6px; }
+
+/* ---------- stat tiles ---------- */
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 28px; }
+.tile { padding: 16px 16px 14px; }
+.tile .k { font-family: var(--mono); font-size: 11px; letter-spacing: .06em;
+  text-transform: uppercase; color: var(--ink-2); }
+.tile .v { font-size: 30px; font-weight: 600; letter-spacing: -.02em; margin-top: 6px; line-height: 1.1; }
+.tile .n { font-size: 13px; color: var(--ink-2); margin-top: 4px; line-height: 1.45; }
+.spark { display: flex; align-items: flex-end; gap: 3px; height: 26px; margin-top: 10px; }
+.spark i { flex: 1; background: var(--series-2); border-radius: 2px 2px 0 0; display: block; }
+.spark i.dim { background: color-mix(in srgb, var(--series-2) 32%, transparent); }
+
+/* ---------- charts ---------- */
+figure { margin: 26px 0 0; }
+.chart-card { padding: 18px 18px 14px; }
+.chart-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.chart-title { font-size: 15.5px; font-weight: 600; }
+.chart-sub { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
+.viewtog {
+  display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; flex: none;
+}
+.viewtog button {
+  font: inherit; font-size: 12.5px; padding: 4px 11px; border: 0; cursor: pointer;
+  background: var(--surface); color: var(--ink-2);
+}
+.viewtog button[aria-pressed="true"] { background: var(--accent-wash); color: var(--ink); font-weight: 500; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 14px 0 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-2); }
+.legend i { width: 10px; height: 10px; border-radius: 2px; display: block; flex: none; }
+.plot { position: relative; }
+.plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+.tip {
+  position: absolute; pointer-events: none; opacity: 0; transition: opacity .1s;
+  background: var(--ink); color: var(--surface); font-size: 12.5px; line-height: 1.4;
+  padding: 6px 9px; border-radius: 6px; white-space: nowrap; z-index: 5;
+  transform: translate(-50%, -115%);
+}
+.tip b { font-family: var(--mono); font-weight: 500; }
+figcaption { font-size: 12.5px; color: var(--ink-3); margin-top: 10px; }
+
+/* ---------- tables ---------- */
+.tbl-scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th {
+  font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--ink-2); font-weight: 500; border-bottom: 1px solid var(--line-strong);
+  white-space: nowrap;
+}
+td.num, th.num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+tbody tr:last-child td { border-bottom: 0; }
+
+/* ---------- era timeline ---------- */
+.eras { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 28px; }
+.era { padding: 16px; display: flex; flex-direction: column; gap: 8px; border-top: 3px solid var(--e); }
+.era .b { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); }
+.era .t { font-family: var(--display); font-size: 18px; font-weight: 600; line-height: 1.2; }
+.era .d { font-size: 13.5px; color: var(--ink-2); }
+.era .q { font-size: 13.5px; border-left: 2px solid var(--e); padding-left: 10px; color: var(--ink); }
+
+/* ---------- moat chips ---------- */
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500;
+  padding: 2px 8px; border-radius: 20px; white-space: nowrap;
+  border: 1px solid currentColor;
+}
+.chip.strong   { color: #0a7d1c; }
+.chip.mixed    { color: #9a6a00; }
+.chip.weak     { color: #b32c2d; }
+:root[data-theme="dark"] .chip.strong, :root:not([data-theme="light"]) .chip.strong { color: var(--st-good); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .chip.mixed { color: var(--st-warning); }
+  :root:not([data-theme="light"]) .chip.weak { color: var(--st-critical); } }
+:root[data-theme="dark"] .chip.mixed { color: var(--st-warning); }
+:root[data-theme="dark"] .chip.weak { color: var(--st-critical); }
+.chip svg { width: 11px; height: 11px; flex: none; }
+
+/* ---------- stack layers ---------- */
+.layers { margin-top: 28px; display: flex; flex-direction: column; gap: 10px; }
+.layer { padding: 16px 18px; display: grid; grid-template-columns: 34px 1fr; gap: 14px; }
+.layer .ln {
+  font-family: var(--mono); font-size: 13px; color: var(--ink-3);
+  border-right: 1px solid var(--line); padding-top: 2px;
+}
+.layer h4 { margin: 0 0 4px; font-size: 16px; font-family: var(--display); font-weight: 600; }
+.layer .what { font-size: 14px; color: var(--ink-2); margin: 0 0 8px; }
+.layer .hard { font-size: 14px; margin: 0 0 10px; }
+.layer .hard b { font-weight: 600; }
+.cos { display: flex; flex-wrap: wrap; gap: 5px; }
+.co {
+  font-family: var(--mono); font-size: 11.5px; padding: 2px 7px; border-radius: 4px;
+  background: var(--surface-2); color: var(--ink-2); white-space: nowrap;
+}
+
+/* ---------- company browser ---------- */
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 22px 0 12px; }
+.filters label { font-size: 0; }
+input[type="search"], select {
+  font: inherit; font-size: 14px; padding: 7px 10px; border-radius: 7px;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+}
+input[type="search"] { min-width: 220px; flex: 1 1 220px; }
+.count { font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); margin-left: auto; }
+.btn-ghost {
+  font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 7px; cursor: pointer;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink-2);
+}
+.btn-ghost:hover { color: var(--ink); }
+#colist { max-height: 560px; overflow-y: auto; }
+#colist table { font-size: 13.5px; }
+#colist thead th { position: sticky; top: 0; background: var(--surface); z-index: 2; }
+.bq { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
+.sdot { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12.5px; }
+.sdot i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.empty { padding: 28px 12px; color: var(--ink-2); font-size: 14px; }
+
+/* ---------- skills ---------- */
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 24px; }
+.plainlist { margin: 0; padding-left: 1.15em; }
+.plainlist li { margin-bottom: .45em; }
+.callout {
+  margin: 26px 0 0; padding: 18px 20px; border-left: 3px solid var(--accent);
+  background: var(--accent-wash); border-radius: 0 8px 8px 0; font-size: 15.5px;
+}
+.callout p:last-child { margin-bottom: 0; }
+.steps { counter-reset: s; list-style: none; padding: 0; margin: 20px 0 0; }
+.steps li {
+  counter-increment: s; position: relative; padding-left: 40px; margin-bottom: 16px; font-size: 15px;
+}
+.steps li::before {
+  content: counter(s); position: absolute; left: 0; top: 1px;
+  font-family: var(--mono); font-size: 12px; color: var(--accent);
+  border: 1px solid var(--accent); border-radius: 50%; width: 24px; height: 24px;
+  display: grid; place-items: center;
+}
+footer { padding: 40px 0 64px; color: var(--ink-3); font-size: 13px; }
+footer a { color: var(--ink-2); }
+
+@media (max-width: 900px) {
+  .tiles { grid-template-columns: repeat(2, 1fr); }
+  .eras { grid-template-columns: repeat(2, 1fr); }
+  .grid2 { grid-template-columns: 1fr; }
+}
+@media (max-width: 560px) {
+  .tiles, .eras { grid-template-columns: 1fr; }
+  header.mast { padding: 36px 0 26px; }
+  section { padding: 38px 0; }
+  .layer { grid-template-columns: 1fr; gap: 8px; }
+  .layer .ln { border-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body data-palette="#257de0,#f47230,#00b894,#f2a600,#ee7fac,#008a17">
+
+<header class="mast">
+  <div class="wrap">
+    <p class="eyebrow">Y Combinator · Winter 2023 → Fall 2026</p>
+    <h1>Four years of YC, read from the directory</h1>
+    <p class="standfirst">Thirteen batches, 2,559 companies, counted rather than guessed. What each cohort was made of, which moats are actually available sector by sector, and what a senior engineer should take from it.</p>
+    <p class="sourceline">Source: ycombinator.com/companies, read 18 Dec 2026 · counts are exact facet counts · no funding figures are asserted</p>
+  </div>
+</header>
+
+<nav class="rail" aria-label="Sections">
+  <div class="wrap">
+    <ul>
+      <li><a href="#overview">Overview</a></li>
+      <li><a href="#composition">Composition</a></li>
+      <li><a href="#eras">The four eras</a></li>
+      <li><a href="#sectors">Sectors &amp; moats</a></li>
+      <li><a href="#stack">The AI stack</a></li>
+      <li><a href="#companies">Company browser</a></li>
+      <li><a href="#skills">Skills</a></li>
+    </ul>
+  </div>
+</nav>
+
+<main class="wrap">
+
+<!-- ================= OVERVIEW ================= -->
+<section id="overview">
+  <div class="sec-head"><span class="sec-num">01</span><h2>What the counts say</h2></div>
+  <p class="lede">Every number on this page comes from YC's own faceted directory, with all batches of a year selected together. These are exact counts, not estimates from a tracker.</p>
+
+  <div class="tiles">
+    <div class="tile panel">
+      <div class="k">Companies, W23–F26</div>
+      <div class="v">2,559</div>
+      <div class="n">Across 13 batches. YC moved from two batches a year to four over this window.</div>
+    </div>
+    <div class="tile panel">
+      <div class="k">Industrials share</div>
+      <div class="v">2.4% → 19.6%</div>
+      <div class="n">12 companies in 2023, 167 in 2026. Nothing else in the data moves like this.</div>
+      <div class="spark" aria-hidden="true">
+        <i class="dim" style="height:7%"></i><i class="dim" style="height:25%"></i><i class="dim" style="height:38%"></i><i style="height:100%"></i>
+      </div>
+    </div>
+    <div class="tile panel">
+      <div class="k">B2B share</div>
+      <div class="v">67.7% → 56.6%</div>
+      <div class="n">But the absolute count rose, 334 → 483. B2B is not shrinking; it is being diluted.</div>
+    </div>
+    <div class="tile panel">
+      <div class="k">Remote-first HQs</div>
+      <div class="v">48% → 17%</div>
+      <div class="n">US concentration rose from 75% to 89% of the cohort over the same period.</div>
+    </div>
+  </div>
+
+  <h3>The raw table</h3>
+  <div class="panel tbl-scroll" style="margin-top:12px">
+    <table>
+      <caption class="visually-hidden" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Company counts by year and sector</caption>
+      <thead>
+        <tr>
+          <th>Year (batches)</th><th class="num">Total</th><th class="num">B2B</th><th class="num">Industrials</th>
+          <th class="num">Healthcare</th><th class="num">Fintech</th><th class="num">Consumer</th><th class="num">RE &amp; Con.</th><th class="num">Education</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>2023 <span class="bq">W23 S23</span></td><td class="num">493</td><td class="num">334</td><td class="num">12</td><td class="num">51</td><td class="num">48</td><td class="num">31</td><td class="num">10</td><td class="num">6</td></tr>
+        <tr><td>2024 <span class="bq">W24 S24 F24</span></td><td class="num">589</td><td class="num">372</td><td class="num">41</td><td class="num">62</td><td class="num">38</td><td class="num">54</td><td class="num">11</td><td class="num">5</td></tr>
+        <tr><td>2025 <span class="bq">W25 X25 S25 F25</span></td><td class="num">623</td><td class="num">400</td><td class="num">63</td><td class="num">48</td><td class="num">36</td><td class="num">43</td><td class="num">13</td><td class="num">11</td></tr>
+        <tr><td>2026 <span class="bq">W26 X26 S26 F26</span></td><td class="num">854</td><td class="num">483</td><td class="num">167</td><td class="num">70</td><td class="num">68</td><td class="num">44</td><td class="num">15</td><td class="num">1</td></tr>
+        <tr><td><strong>Total</strong></td><td class="num"><strong>2,559</strong></td><td class="num"><strong>1,589</strong></td><td class="num"><strong>283</strong></td><td class="num"><strong>231</strong></td><td class="num"><strong>190</strong></td><td class="num"><strong>172</strong></td><td class="num"><strong>49</strong></td><td class="num"><strong>23</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="font-size:13px;color:var(--ink-3);margin-top:10px">Industry is single-valued in the directory, so the columns do not overlap. The remainder (~22 companies) is Government or untagged. A company selling software to insurers is counted as Fintech, not B2B — which is why the B2B column understates how much of YC is software.</p>
+</section>
+
+<!-- ================= COMPOSITION ================= -->
+<section id="composition">
+  <div class="sec-head"><span class="sec-num">02</span><h2>How the mix changed</h2></div>
+  <p class="lede">Two movements dominate. Industrials goes from a rounding error to a fifth of the batch, and education almost disappears. Everything in the next section follows from these.</p>
+
+  <figure class="panel chart-card">
+    <div class="chart-top">
+      <div>
+        <div class="chart-title">Sector mix of each year's cohort</div>
+        <div class="chart-sub">Share of companies, %</div>
+      </div>
+      <div class="viewtog" role="group" aria-label="View as">
+        <button type="button" data-view="chart" data-target="mix" aria-pressed="true">Chart</button>
+        <button type="button" data-view="table" data-target="mix" aria-pressed="false">Table</button>
+      </div>
+    </div>
+    <div class="legend" id="mix-legend"></div>
+    <div class="plot" id="mix-plot"><div class="tip" id="mix-tip"></div></div>
+    <div class="tbl-scroll" id="mix-table" hidden></div>
+    <figcaption>Each bar is one year's cohort at 100%. Segments too narrow to label are named on hover, and the table view carries every value.</figcaption>
+  </figure>
+
+  <figure class="panel chart-card">
+    <div class="chart-top">
+      <div>
+        <div class="chart-title">Total companies by sector, 2023–2026</div>
+        <div class="chart-sub">All thirteen batches combined</div>
+      </div>
+      <div class="viewtog" role="group" aria-label="View as">
+        <button type="button" data-view="chart" data-target="tot" aria-pressed="true">Chart</button>
+        <button type="button" data-view="table" data-target="tot" aria-pressed="false">Table</button>
+      </div>
+    </div>
+    <div class="plot" id="tot-plot"><div class="tip" id="tot-tip"></div></div>
+    <div class="tbl-scroll" id="tot-table" hidden></div>
+    <figcaption>B2B is 62% of everything YC funded in this window. Government (~22) and untagged companies are omitted.</figcaption>
+  </figure>
+</section>
+
+<!-- ================= ERAS ================= -->
+<section id="eras">
+  <div class="sec-head"><span class="sec-num">03</span><h2>Four eras, and the mechanism behind each</h2></div>
+  <p class="lede">The same accelerator, the same pitch format — and yet the shape of what people build turns over roughly once a year. Each era is caused by the previous one's failure mode, which is what makes the sequence predictive rather than merely descriptive.</p>
+
+  <div class="eras">
+    <article class="era panel" style="--e: var(--series-1)">
+      <div class="b">W23 – S23</div>
+      <div class="t">The wrapper era</div>
+      <div class="d">A job function, a model API, a thin product between them.</div>
+      <div class="q">Enabled by: a capable model arriving behind one API call. The cost of a credible demo fell to a weekend, so the number of demos exploded.</div>
+    </article>
+    <article class="era panel" style="--e: var(--series-2)">
+      <div class="b">W24 – S24</div>
+      <div class="t">The agent era</div>
+      <div class="d">Not "helps your SDR write emails" but "is your SDR".</div>
+      <div class="q">Enabled by: reliable tool calling plus long context. The real change was pricing — per outcome, not per seat, which raised the revenue ceiling by one to two orders of magnitude.</div>
+    </article>
+    <article class="era panel" style="--e: var(--series-3)">
+      <div class="b">F24 – F25</div>
+      <div class="t">The agent-infrastructure era</div>
+      <div class="d">Sandboxes, evals, gateways, identity, routing.</div>
+      <div class="q">Enabled by: agents reaching production and breaking there — non-deterministic, unobservable, unbounded, with no security model. Each failure became a company.</div>
+    </article>
+    <article class="era panel" style="--e: var(--series-4)">
+      <div class="b">W26 – F26</div>
+      <div class="t">The physical-AI era</div>
+      <div class="d">Robotics, defense, energy, fabs, space.</div>
+      <div class="q">Enabled by: software saturating, and the AI buildout turning into a power and manufacturing bottleneck. Founders went after the bottleneck rather than the thing it throttles.</div>
+    </article>
+  </div>
+
+  <div class="col">
+    <h3>Why the escape routes matter more than the eras</h3>
+    <p>A wrapper's product is a prompt plus a UI, and both are copyable in days. Worse, the model vendor is the most likely competitor: every capability a wrapper adds is a candidate for the next release to absorb. The 2023 companies that survived escaped in one of three directions, and essentially everything in the later batches is a version of one of them.</p>
+    <ol class="plainlist">
+      <li><strong>Down the stack</strong> — build the infrastructure the wrappers need. Shadeform, Trainy and Morph all did this.</li>
+      <li><strong>Into the workflow</strong> — stop being a feature and become the system of record, so that ripping you out means losing history.</li>
+      <li><strong>Into the data</strong> — accumulate something the model vendor cannot buy.</li>
+    </ol>
+    <h3>Where the bottleneck sits now</h3>
+    <p>By late 2026 the binding constraint is visibly electricity, manufacturing capacity and real-world data, not model quality. Watch what becomes scarce when those are solved. The most plausible candidate is already showing up as a small cluster in Fall 2026: proving that a non-deterministic system did the right thing. Axiomat, Repovive, Workers IO and Plover Labs are all pointed at it, and nobody has a good answer yet.</p>
+  </div>
+</section>
+
+<!-- ================= SECTORS ================= -->
+<section id="sectors">
+  <div class="sec-head"><span class="sec-num">04</span><h2>Sectors, and the moats actually available</h2></div>
+  <p class="lede">A seed-stage company does not have a moat. It has a hypothesis about where one might form if it survives. So the useful question is not "what is this company's moat" but "what kind of moat is reachable in this sector at all, and what must go right to reach it?"</p>
+
+  <div class="col">
+    <h3>Seven moat types</h3>
+    <p>Ordered from weakest and most common to strongest and rarest. A single type is rarely enough — the companies that compound stack two or three, so when you evaluate anything in this dataset, count the stack.</p>
+  </div>
+
+  <div class="panel tbl-scroll" style="margin-top:14px">
+    <table>
+      <thead><tr><th class="num">#</th><th>Moat</th><th>What it means</th></tr></thead>
+      <tbody>
+        <tr><td class="num">1</td><td><strong>Speed and taste</strong></td><td>You build better and faster than the next team. Real, but it is a head start, not a moat — it decays the moment you stop sprinting.</td></tr>
+        <tr><td class="num">2</td><td><strong>Distribution</strong></td><td>A channel competitors cannot cheaply reach. Underrated by engineers, and often the only durable edge a thin product has.</td></tr>
+        <tr><td class="num">3</td><td><strong>System of record</strong></td><td>The customer's work lives in your product. Replacing you means losing history and rebuilding integrations.</td></tr>
+        <tr><td class="num">4</td><td><strong>Proprietary data</strong></td><td>Data nobody can buy, that aggregates across customers and improves the product for all of them. Rarer than claimed — most "proprietary data" is the customer's, and leaves with them.</td></tr>
+        <tr><td class="num">5</td><td><strong>Regulatory position</strong></td><td>A licence, clearance or certification that takes years and money. FDA, a banking charter, ITAR, FedRAMP, a payer contract.</td></tr>
+        <tr><td class="num">6</td><td><strong>Physical &amp; supply chain</strong></td><td>A factory, a long-lead component, a grid interconnect, a launch slot. Hardest to copy, most capital-intensive.</td></tr>
+        <tr><td class="num">7</td><td><strong>Cost &amp; performance engineering</strong></td><td>Materially cheaper or faster through deep technical work. Real while it lasts; the risk is the frontier moving past you.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Sector by sector</h3>
+  <div class="panel tbl-scroll" style="margin-top:12px">
+    <table id="moat-table">
+      <thead>
+        <tr><th>Sector</th><th class="num">Count</th><th>Primary moat available</th><th>Reachable at seed?</th><th>Why</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="sdot"><i style="background:var(--series-1)"></i>B2B — vertical operators</span></td>
+          <td class="num">~900</td><td>System of record (3), sometimes regulatory (5)</td>
+          <td data-chip="mixed">Yes, slowly</td>
+          <td>Barrier to entry is near zero, so it is won on sales motion and unglamorous integration work. The integration surface <em>is</em> the moat, and it is built by grinding.</td>
+        </tr>
+        <tr>
+          <td><span class="sdot"><i style="background:var(--series-1)"></i>B2B — agent infrastructure</span></td>
+          <td class="num">~500</td><td>Cost &amp; performance (7)</td>
+          <td data-chip="weak">Rarely</td>
+          <td>Your most likely competitor is the model vendor or the hyperscaler, and they can ship your product as a feature. Only the physics-hard ones hold position.</td>
+        </tr>
+        <tr>
+          <td><span class="sdot"><i style="background:var(--series-1)"></i>B2B — training data &amp; RL envs</span></td>
+          <td class="num">~50</td><td>Proprietary data (4) + expert network (6)</td>
+          <td data-chip="strong">Yes</td>
+          <td>Strongest software moat in the set. The asset is a vetted network of domain experts, which is an operations business and does not get easier with a better codebase.</td>
+        </tr>
+        <tr>
+          <td><span class="sdot"><i style="background:var(--series-2)"></i>Industrials</span></td>
+          <td class="num">283</td><td>Physical (6) + regulatory (5)</td>
+          <td data-chip="mixed">Strongest moat, hardest climb</td>
+          <td>A competitor to an AI SDR tool needs a month. A competitor to a defense radar manufacturer needs years, capital, clearances and a re-qualification the customer hates running.</td>
+        </tr>
+        <tr>
+          <td><span class="sdot"><i style="background:var(--series-3)"></i>Healthcare</span></td>
+          <td class="num">231</td><td>Regulatory (5) + system of record (3)</td>
+          <td data-chip="strong">Yes, after the runway</td>
+          <td>HIPAA, a BAA, SOC 2, often HITRUST, sometimes FDA — eighteen months before the first dollar. Brutal to enter, therefore brutal for your competitors.</td>
+        </tr>
+        <tr>
+          <td><span class="sdot"><i style="background:var(--series-4)"></i>Fintech</span></td>
+          <td class="num">190</td><td>Licence (5) + loss data (4)</td>
+          <td data-chip="strong">In insurance and lending</td>
+          <td>Moats here are legal and financial, not technical. The insurance surge is a bet on underwriting as an ML problem with a regulatory wall around it.</td>
+        </tr>
+        <tr>
+          <td><span class="sdot"><i style="background:var(--series-5)"></i>Consumer</span></td>
+          <td class="num">172</td><td>Distribution (2), hardware supply chain (6)</td>
+          <td data-chip="weak">Mostly no</td>
+          <td>Inference costs money per use, so growth without monetization is a liability — the inverse of the old consumer-internet playbook. Hence the pivot to devices.</td>
+        </tr>
+        <tr>
+          <td><span class="sdot"><i style="background:var(--series-6)"></i>Real Estate &amp; Construction</span></td>
+          <td class="num">49</td><td>Jurisdictional workflow (3 + 5)</td>
+          <td data-chip="mixed">Yes, narrowly</td>
+          <td>Permitting, lien law and prevailing-wage rules fragment by jurisdiction. That fragmentation is why it never consolidates — and it is also the moat.</td>
+        </tr>
+        <tr>
+          <td><span class="sdot"><i style="background:var(--series-6)"></i>Government</span></td>
+          <td class="num">~22</td><td>FedRAMP, contract vehicles (5)</td>
+          <td data-chip="strong">Slow but durable</td>
+          <td>Brutal to obtain, nearly impossible to dislodge once obtained, and the buyer never churns.</td>
+        </tr>
+        <tr>
+          <td><span class="sdot"><i style="background:var(--series-6)"></i>Education</span></td>
+          <td class="num">23</td><td>Essentially none</td>
+          <td data-chip="weak">No</td>
+          <td>Its core value — explain this, test me, adapt to my level — was absorbed almost entirely by assistants students already have for free. One company in all of 2026.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout col">
+    <p><strong>The pattern across the whole table:</strong> moat strength correlates almost perfectly with how little the moat has to do with software. Licences, factories, power contracts, expert networks and accumulated proprietary data are defensible. Code is not. In an era when a competent engineer with a model can reproduce most application software in weeks, that correlation has got stronger, not weaker.</p>
+  </div>
+</section>
+
+<!-- ================= STACK ================= -->
+<section id="stack">
+  <div class="sec-head"><span class="sec-num">05</span><h2>The AI stack, twelve layers</h2></div>
+  <p class="lede">One idea organizes the whole B2B half of recent batches: <strong>an agent has become a user class</strong> — a principal that needs an identity, a workspace, a filesystem, a budget, a permission set, an audit log and a way to be observed when it misbehaves. Seen that way, a thousand unrelated AI products turn into a single project: rebuilding the computing platform for a non-human, non-deterministic user.</p>
+  <p class="lede" style="margin-top:14px">For each layer, the pitch and the hard problem are usually different things. The hard problem is the one worth learning.</p>
+  <div class="layers" id="layers"></div>
+</section>
+
+<!-- ================= COMPANIES ================= -->
+<section id="companies">
+  <div class="sec-head"><span class="sec-num">06</span><h2>Company browser</h2></div>
+  <p class="lede">The companies read directly from the directory while compiling this report — roughly 200 of the 2,559, sampled by sector and recency-weighted. Descriptions are the companies' own, and are current rather than frozen at demo day, so a 2023 company may describe what it pivoted into.</p>
+
+  <div class="filters">
+    <label for="q">Search</label>
+    <input type="search" id="q" placeholder="Search name or description…" autocomplete="off">
+    <label for="fsector">Sector</label>
+    <select id="fsector">
+      <option value="">All sectors</option>
+      <option>B2B</option><option>Industrials</option><option>Healthcare</option>
+      <option>Fintech</option><option>Consumer</option>
+    </select>
+    <label for="fbatch">Batch</label>
+    <select id="fbatch"><option value="">All batches</option></select>
+    <button type="button" class="btn-ghost" id="reset">Reset</button>
+    <span class="count" id="count"></span>
+  </div>
+
+  <div class="panel" id="colist"></div>
+  <p style="font-size:13px;color:var(--ink-3);margin-top:10px">Sampling is not exhaustive and is weighted toward recent batches, so this browser supports claims about <em>what categories exist</em>, not about their precise size.</p>
+</section>
+
+<!-- ================= SKILLS ================= -->
+<section id="skills">
+  <div class="sec-head"><span class="sec-num">07</span><h2>What a senior engineer should take from this</h2></div>
+  <p class="lede">Any list of "hot skills" is a list of things many people are already learning, which is the definition of a skill that will not differentiate you. So each item below is tied to a structural fact from the data, and the honest conclusion is that most of what a backend or infrastructure engineer already knows transfers at a premium.</p>
+
+  <div class="grid2">
+    <div>
+      <h3>Being commoditized</h3>
+      <p style="font-size:14.5px;color:var(--ink-2)">If your value rests mostly on these, it is eroding.</p>
+      <ul class="plainlist">
+        <li>Writing standard application code from a clear specification — CRUD, data access, the fifth REST integration, routine refactors.</li>
+        <li>Knowing a framework's API surface. The lookup cost went to zero.</li>
+        <li>Being the person who writes the glue. Glue is what generation is best at.</li>
+        <li>Prompt engineering as a standalone skill. It had an eighteen-month window; it is now a normal part of using the tools.</li>
+        <li>Building a thin product on a model API. The entire wrapper era is the cautionary tale.</li>
+      </ul>
+      <p style="font-size:14.5px;color:var(--ink-2)">None of this means writing code is obsolete. It means the marginal value of producing a line of code fell sharply, and the marginal value of judgment about code rose.</p>
+    </div>
+    <div>
+      <h3>Tier 1 — worth more now, and you may already have it</h3>
+      <ul class="plainlist">
+        <li><strong>Idempotency and exactly-once.</strong> An agent retries. A non-idempotent tool call sends the email twice, charges the card twice. The most common serious bug in production agent systems, and your field solved it decades ago.</li>
+        <li><strong>Durable execution and sagas.</strong> A long-horizon agent task is a resumable workflow with compensating actions.</li>
+        <li><strong>Backpressure and admission control.</strong> Agents generate bursty, expensive, unbounded load. Someone must decide what to shed.</li>
+        <li><strong>Lock-free concurrency on shared state.</strong> Two coding agents in one repo is a merge-conflict problem where neither party can be told to wait. CRDTs and optimistic concurrency apply directly.</li>
+        <li><strong>Delegated authorization.</strong> Treat prompt injection as privilege escalation, not a text problem. You fix it with scoped credentials and approval gates, not better filtering.</li>
+        <li><strong>Performance and cost engineering.</strong> Voice needs sub-300 ms round trips; robotics needs determinism. Cutting cost per request by 60% <em>is</em> the product for a whole layer of companies.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Tier 2 — genuinely new, budget real time</h3>
+  <div class="panel tbl-scroll" style="margin-top:12px">
+    <table>
+      <thead><tr><th>Skill</th><th>Why it matters</th><th>How you know you have it</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>Evaluation as engineering</strong></td>
+          <td>The gating skill for shipping anything model-based, and where most teams are weakest. You cannot measure these systems with assertions.</td>
+          <td>You can answer "is the new version better?" with a number, a confidence interval, and an honest account of what the number does not cover.</td>
+        </tr>
+        <tr>
+          <td><strong>Context engineering</strong></td>
+          <td>Not prompt tricks — deciding what enters a bounded, expensive window and proving the decision was right. Hybrid retrieval, compaction, permission-safe indexes.</td>
+          <td>You can ablate a context component and show the effect on task success. If you cannot measure removing it, you do not know it belongs.</td>
+        </tr>
+        <tr>
+          <td><strong>The agent execution model</strong></td>
+          <td>Enough depth to design, not just to use a framework. Tool design is a user interface for a model — error messages decide whether it recovers or loops.</td>
+          <td>You can explain where the tool-calling loop diverges from a function call, and design a tool an agent uses correctly first time.</td>
+        </tr>
+        <tr>
+          <td><strong>Inference-time economics</strong></td>
+          <td>Quantization, batching, prompt and semantic caching, speculative decoding, routing, distillation. What every layer-1 company sells and every application company buys.</td>
+          <td>You can hold quality constant and cut cost to a third.</td>
+        </tr>
+        <tr>
+          <td><strong>Verification at volume</strong></td>
+          <td>Property-based testing, fuzzing, simulation, deterministic replay, and enough formal methods to know when a problem is a candidate. Previously too expensive because human time was the constraint.</td>
+          <td>The least crowded item here, and the one with the longest shelf life.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout col">
+    <p><strong>What actually gets you hired is the combination.</strong> The market is full of engineers who have learned to use AI tools, and ML people who cannot run a production system. What is scarce is someone who can take a non-deterministic component and make it behave like a dependable production dependency — the person who can say, with evidence:</p>
+    <p style="font-family:var(--mono);font-size:13.5px;line-height:1.6">"This agent is correct 94% of the time on our eval set, with these failure modes. The 6% is contained by this escalation path. It costs $0.004 per task at p50 and $0.02 at p99. Here is the blast radius if it is prompt-injected, and why that is acceptable."</p>
+    <p>Every sentence there is a discipline you already recognize — SLOs, error budgets, cost per transaction, dependency risk, threat modelling — applied to a component that did not used to exist.</p>
+  </div>
+
+  <h3>A concrete ordering</h3>
+  <ol class="steps">
+    <li><strong>Build one agent system end to end and instrument it.</strong> Not a demo — something with retries, failures, realistic load and a cost line you watch. Then build an eval harness for it: golden set, offline eval, a regression gate. You will learn more from making one agent reliable than from reading about ten.</li>
+    <li><strong>Apply your existing review discipline to model-based systems.</strong> Idempotency, blast radius, failure modes, cost. Write that paragraph above about something real. This is the differentiating skill, and it compounds.</li>
+    <li><strong>Go deep in one layer.</strong> The under-served ones in this data are identity and authorization for agents, evaluation, and verification at volume. Layers 1 to 4 are crowded.</li>
+    <li><strong>Optionally, specialize by sector.</strong> Physical-AI software, energy and datacenter infrastructure, or regulated-domain engineering. Pick at most one — these are bets on a sector, not general-purpose skills.</li>
+  </ol>
+
+  <div class="col">
+    <h3>Two cautions</h3>
+    <p><strong>Do not confuse the stack with the job.</strong> Most of the agent-infrastructure companies listed here will not exist in three years, because theirs is the layer most likely to be absorbed by platform vendors. Learning the problems they address is durable. Learning any one product is not.</p>
+    <p><strong>Do not over-rotate.</strong> The most valuable engineers in this landscape are not the ones who abandoned systems engineering for AI. They are the ones who kept it and added enough AI to apply it. The sector table makes the same point at company level: the defensible positions come from the hard, unglamorous, non-model parts. The same is true of careers.</p>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Counts read from the <a href="https://www.ycombinator.com/companies">YC startup directory</a> on 18 December 2026, with all batches of a year selected together. Company descriptions are the companies' own. No funding figures appear anywhere on this page: the third-party YC trackers checked while compiling it attributed one company's round to another, credited a founder's previous company's raise, and listed a well-known AI search company as an alum of a batch it was never in.</p>
+  </div>
+</footer>
+
+<script>
+/* ============================================================
+   Data
+   ============================================================ */
+const SECTORS = [
+  { key: "B2B",         v: "series-1" },
+  { key: "Industrials", v: "series-2" },
+  { key: "Healthcare",  v: "series-3" },
+  { key: "Fintech",     v: "series-4" },
+  { key: "Consumer",    v: "series-5" },
+  { key: "Other",       v: "series-6" }
+];
+
+/* share of each year's cohort, % — rows sum to 100 */
+const MIX = {
+  years: ["2023", "2024", "2025", "2026"],
+  totals: [493, 589, 623, 854],
+  counts: {
+    "B2B":         [334, 372, 400, 483],
+    "Industrials": [ 12,  41,  63, 167],
+    "Healthcare":  [ 51,  62,  48,  70],
+    "Fintech":     [ 48,  38,  36,  68],
+    "Consumer":    [ 31,  54,  43,  44],
+    "Other":       [ 17,  22,  33,  22]
+  }
+};
+
+const TOTALS = [
+  ["B2B", 1589], ["Industrials", 283], ["Healthcare", 231], ["Fintech", 190],
+  ["Consumer", 172], ["Real Estate & Construction", 49], ["Education", 23], ["Government", 22]
+];
+
+const LAYERS = [
+  { n: "Compute and inference serving", what: "Somewhere to run models cheaply, quickly, or in a specific place.",
+    hard: "Not “run a model” — that is a container. It is <b>scheduling under scarcity</b> with heterogeneous accelerators and bursty demand, where idle GPU time is pure loss. Generic inference is commoditized, so the surviving positions are latency-constrained (voice, robotics) or jurisdiction-constrained (EU residency).",
+    cos: ["Shadeform", "Trainy", "RouterPlus", "Hopper", "Dreamscale Labs", "Munito AI", "Nodus Compute", "SF Tensor"] },
+  { n: "Execution environments and sandboxes", what: "Somewhere for an agent to actually run code, with isolation.",
+    hard: "<b>Cold start versus isolation versus persistence.</b> The agent needs an environment now, it executes untrusted generated code, and a long-horizon task may need that environment for days with pause and resume. Those three requirements fight each other; microVMs with snapshot and restore are the usual compromise.",
+    cos: ["Superserve", "Maritime", "Amika", "Specific", "Boxes.dev", "Graphide", "Routant"] },
+  { n: "State, memory and context", what: "Where an agent's knowledge and working state live.",
+    hard: "Context is a <b>scarce resource being spent</b>, not a cache being filled — so this is a selection problem, not a lookup. Permissions must survive retrieval: if the index does not carry ACLs you have built a data breach, and that is the most common serious bug in enterprise RAG.",
+    cos: ["ObsessionDB", "FlashDrive", "Hyperspell", "Nessie", "Moss", "Sourcebot", "ParadeDB", "Aspect"] },
+  { n: "Orchestration, routing and control planes", what: "Which model, which tool, which step, which budget.",
+    hard: "Routing is a three-way optimization — cost, latency, quality — where <b>the quality axis is unmeasurable in advance</b>. The multiplayer and swarm companies face something harder: shared state with no locks and no transactions, which is distributed-systems work in new clothes.",
+    cos: ["dari.dev", "Stacktrace", "Metorial", "Tilo", "Terse", "Agent Relay", "Mirrors", "Composal", "Acyclic Labs"] },
+  { n: "Identity, authorization and agent security", what: "Who is this agent, what may it do, how do we stop it doing something else.",
+    hard: "The existing authz stack assumes a human or a service. An agent is neither. The unsolved pieces are <b>delegation with attenuation</b> (a strict, time-boxed, revocable subset of the user's rights), confused-deputy at scale, and attribution. Prompt injection is a privilege problem, not a prompt problem.",
+    cos: ["Multifactor", "GrayPass", "Armorer Labs", "LogosGuard", "DeepMark", "Proof of Human", "Archangel Health"] },
+  { n: "Observability, evaluation and quality", what: "Knowing whether the thing works.",
+    hard: "Classical observability answers what happened and how long it took. Agent observability must answer <b>“was that right?”</b> — and correctness is not a field you can emit in a span. There is no ground truth at runtime, the unit of work is a branching trace, and the measuring instrument has the same failure mode as the thing measured.",
+    cos: ["Lemma", "The Context Company", "Papaya", "Baserun", "Energent AI", "Deeptrace", "Robocurve"] },
+  { n: "Tool access: browsers, APIs, the real world", what: "Giving agents hands.",
+    hard: "Most of the world has no API, so agents drive UIs — which change without notice and sit behind bot detection. The winning pattern is to <b>learn an interaction once and compile it into a deterministic script</b>, exploring only when the script breaks. That is a cache-invalidation problem.",
+    cos: ["Tilion", "Pomerado", "Parse", "Phone Harness", "Jinko", "The Hog", "Leadbay", "Aucert", "Mogura"] },
+  { n: "Payments and commerce for agents", what: "Letting agents spend money without disaster.",
+    hard: "Every anti-fraud system in payments is built to detect automation, so <b>an agent transacting looks exactly like an attack</b>. The open questions — who authorized this, what is the per-task limit, who eats the loss — are network-rule questions, not engineering ones.",
+    cos: ["Locus", "Agentcard", "ernd", "Clean", "Versine", "Gravy", "Klaimee"] },
+  { n: "Models, post-training and specialization", what: "Models tuned for a job, and the machinery to tune them.",
+    hard: "Through 2025 the right answer to “should we fine-tune?” was usually no. What changed is that <b>distillation for a narrow task now beats a general model on cost and latency</b>, which is what production cares about. The live problem is treating post-training as a build pipeline that survives base-model churn.",
+    cos: ["Morph", "Latent", "OpenLake", "Perceptual Labs", "Kalpa Labs", "Automorphic", "Axiomat"] },
+  { n: "Training data and environments", what: "The training signal itself, sold to frontier labs.",
+    hard: "Building an environment where the <b>reward is verifiable</b>. Code has compilers and tests, which is why coding agents improved fastest. Law, medicine and manipulation have no compiler, so you build a simulator and live or die on the sim-to-real gap. The second hard problem is organizational: recruiting and grading a network of real domain experts.",
+    cos: ["Sciloop", "hillclimb", "Perit.AI", "Specific Labs", "Epsilab", "Zavo", "The Agentic Data Co.", "Hemlock"] },
+  { n: "The AI-native coding workflow", what: "Tooling for teams whose code is largely written by agents.",
+    hard: "Code generation is solved enough that it is no longer the bottleneck. <b>The bottleneck moved to review and verification.</b> A team producing ten times the code is not ten times faster if a human must read all of it. The candidate answers — exhaustive test generation, high-fidelity simulation, formal verification — were all previously too expensive for ordinary software.",
+    cos: ["Plover Labs", "Rystic", "Workers IO", "Repovive", "Scott AI", "MOVEdot", "Sweep", "Antigen", "Veria Labs"] },
+  { n: "The vertical application layer", what: "AI accountants, lawyers, adjusters, dispatchers, schedulers.",
+    hard: "By 2026 <b>the model is the least interesting part</b> — every competitor has the same ones. What differentiates is integration depth into legacy systems of record, escalation design for the cases the agent cannot handle, a domain-specific eval harness, and the long tail of exceptions that is 80% of the work and 0% of the demo.",
+    cos: ["Praxis", "Sintropix", "Organizely", "Fleety", "Hypercubic", "Asakana", "Cranston AI", "Scoop"] }
+];
+
+/* [name, batch, sector, tag, description] */
+const CO = [
+["Morph","S23","B2B","Infrastructure","Fast models optimized for coding agents"],
+["Shadeform","S23","B2B","Eng, Product & Design","The GPU cloud marketplace"],
+["Trainy","S23","B2B","Infrastructure","Infrastructure for managing GPU clusters for training and serving"],
+["ParadeDB","S23","B2B","Infrastructure","You should just use Postgres"],
+["Apoxy","S23","B2B","Infrastructure","Simpler and cheaper multi-cloud and cross-platform deployments"],
+["Tiptap","S23","B2B","Eng, Product & Design","The open-source document editor for humans and AI agents"],
+["RecipeUI","S23","B2B","Eng, Product & Design","The open source Postman alternative"],
+["refine","S23","B2B","Eng, Product & Design","Open-source Retool for enterprise"],
+["Sweep","S23","B2B","Eng, Product & Design","The best AI coding assistant for JetBrains"],
+["sudocode","S23","B2B","Eng, Product & Design","Orchestrate your coding agents"],
+["Silimate","S23","B2B","Eng, Product & Design","Fast, efficient agents for chip design and debug"],
+["Baserun","S23","B2B","Eng, Product & Design","Observability and evaluation platform for LLM apps"],
+["Terracotta AI","S23","B2B","Infrastructure","AI-powered infrastructure-as-code PR reviews"],
+["Energent AI","S23","B2B","—","AI that audits AI, catching hallucinations before you ship them"],
+["Automorphic","S23","B2B","—","Infuse knowledge into language models with just 10 samples"],
+["Metalware","S23","B2B","Security","Firmware cybersecurity"],
+["Proof of Human","S23","B2B","Security","Continuous human verification without CAPTCHAs or user friction"],
+["Rimward","S23","B2B","Security","Solar farm security software for existing cameras"],
+["Aglide","S23","B2B","Security","Connect every disconnected app to your SSO"],
+["HappyRobot","S23","B2B","Supply Chain","Putting AI agents to work across enterprises"],
+["Guac","S23","B2B","Supply Chain","AI-powered forecasting and replenishment for grocery"],
+["truemetrics","S23","B2B","Supply Chain","We show couriers where to park and enter a building"],
+["AiSDR","S23","B2B","Sales","AI that finds the right buyers and books sales meetings"],
+["Cargo","S23","B2B","Sales","Build your GTM workforce"],
+["Twine","S23","B2B","Sales","The AI sales workspace for service businesses"],
+["Inventive AI","S23","B2B","Sales","AI agents for RFP and questionnaire response automation"],
+["Sendblue","S23","B2B","Sales","iMessage for sales"],
+["Fiber AI","S23","B2B","—","The freshest data APIs for AI sales, recruiting and growth products"],
+["Letterbook","S23","B2B","Operations","AI-native customer support platform"],
+["Giga","S23","B2B","Eng, Product & Design","AI support agent for enterprises"],
+["Nowadays","S23","B2B","Operations","AI-native platform for corporate meetings and events"],
+["Kobalt Labs","S23","B2B","Operations","AI-powered risk and compliance for finance and enterprise"],
+["SafetyKit","S23","B2B","—","AI agents for risk, compliance and safety"],
+["Affinity","S23","B2B","—","The AI-powered internal compliance platform for regulated companies"],
+["Strada","S23","B2B","—","AI agents that run insurance operations"],
+["Cedalio","S23","B2B","—","AI agents that automate AP, procurement and finance"],
+["DisputeNinja","S23","B2B","—","Automate your chargebacks with AI agents"],
+["VectorShift","S23","B2B","Finance & Accounting","AI operating system for private market investors"],
+["dili","S23","B2B","Finance & Accounting","Automating compliance for construction"],
+["Trayd","S23","B2B","Finance & Accounting","Construction payroll and compliance for specialty contractors"],
+["Statular","S23","B2B","Legal","Bringing every aspect of legal work together"],
+["Inlet","S23","B2B","Legal","AI timekeeping for legal professionals"],
+["Orbio Earth","S23","B2B","Analytics","Tracking methane emissions with satellites"],
+["Langdock","S23","B2B","Productivity","The platform for AI adoption"],
+["Letter AI","S23","B2B","Productivity","End-to-end content, learning and deal intelligence for B2B sales teams"],
+["Upstream","S23","B2B","Productivity","The inbox that handles itself"],
+["Bolto","S23","B2B","Human Resources","AI-powered all-in-one payroll, HR and recruiting"],
+["CandorIQ","S23","B2B","—","Headcount and compensation management"],
+["Sola","S23","B2B","—","Copilot for robotic process automation"],
+["Tempo","S23","B2B","Eng, Product & Design","The only canvas that works directly with production code"],
+["Minded","S23","B2B","—","Cursor for AI agents"],
+["Opensteer","S23","B2B","—","Specialized agents for real work"],
+["Surface Labs","S23","B2B","—","Agent teams that run critical business operations"],
+["Osium AI","S23","B2B","—","Speed up materials innovation with artificial intelligence"],
+["Maven Bio","S23","B2B","—","Live intelligence for biopharma teams"],
+["Rankai","S23","B2B","Marketing","Grows your website on autopilot"],
+["Converge","S23","B2B","—","AI-native growth platform for DTC"],
+["Midrender","S23","B2B","Eng, Product & Design","Turn product features into launch videos"],
+["Glade","S23","B2B","—","Build games at the speed of thought"],
+["Santé","S23","B2B","Retail","All-in-one POS for liquor stores"],
+["FlexRemote","S23","Fintech","Payments","Stripe for HSA/FSA payments"],
+["Coba","S23","Fintech","—","Dual currency accounts for LatAm"],
+["Healthtech 1","S23","Healthcare","Healthcare IT","Navigating patients to the right place, first time"],
+["Feanix Biotechnologies","S23","Industrials","Agriculture","Farm genetics made easy, using DNA and software"],
+["Starcloud","S24","Industrials","Aviation & Space","Datacenters in orbit"],
+["item","F25","B2B","Sales","The AI-native CRM that works for you"],
+["Rivet","F25","B2B","Eng, Product & Design","Explore dozens of design directions with your agent"],
+["Amika","F25","B2B","Infrastructure","Turn any spare computer into agent devboxes or CI runners"],
+["Specific Labs","F25","B2B","—","Real-world environments and data for AI"],
+["Moss","F25","B2B","—","Real-time semantic search for conversational AI"],
+["Specific","F25","B2B","Eng, Product & Design","The cloud platform built for coding agents"],
+["Sourcebot","F25","B2B","Eng, Product & Design","Helping humans and AI agents understand massive codebases"],
+["Lemma","F25","B2B","Eng, Product & Design","Production monitoring for AI agents"],
+["The Context Company","F25","B2B","Eng, Product & Design","Find what's losing you customers and money in your AI agent, and fix it"],
+["dari.dev","F25","B2B","Eng, Product & Design","The routing layer for AI agents"],
+["Metorial","F25","B2B","—","MCP gateway and AI control plane"],
+["Multifactor","F25","B2B","Security","Zero-trust authentication, authorization and auditing for AI agents"],
+["LogosGuard","F25","B2B","—","The sensitive data redaction layer for AI"],
+["Kestrel AI","F25","B2B","Security","AI agents for platform engineering"],
+["Veria Labs","F25","B2B","Security","Continuous AI pentesting that finds and fixes vulnerabilities"],
+["Antigen","F25","B2B","Eng, Product & Design","Continuous offensive security for the enterprise"],
+["s2.dev","F25","B2B","Infrastructure","API for unlimited, durable, real-time streams"],
+["Hyperspell","F25","B2B","Infrastructure","Your company brain"],
+["Unsiloed AI","F25","B2B","—","API for parsing multimodal unstructured data"],
+["SF Tensor","F25","B2B","Infrastructure","Infrastructure for AI labs to focus on research"],
+["Sciloop","F25","B2B","Infrastructure","Expert STEM reasoning data for frontier AI labs"],
+["hillclimb","F25","B2B","Eng, Product & Design","Training data for recursive self-improvement"],
+["Zavo","F25","B2B","—","Data research lab for frontier AI"],
+["Efficient Computation","F25","B2B","Eng, Product & Design","Building principled reinforcement learning environments"],
+["Kalpa Labs","F25","B2B","—","Scaling generalist speech models"],
+["Nessie","F25","B2B","—","Shared context across ChatGPT, Claude, Codex, Cursor and more"],
+["Scott AI","F25","B2B","—","The planning layer for teams that build with coding agents"],
+["Compyle","F25","B2B","Eng, Product & Design","The coding agent that actually collaborates with you"],
+["MOVEdot","F25","B2B","Eng, Product & Design","The operating system for agentic engineering"],
+["Locus","F25","B2B","Eng, Product & Design","Payment infrastructure for AI agents"],
+["Deeptrace","F25","B2B","—","AI agents for on-call"],
+["Parse","F25","B2B","—","Build an API to interact with any website"],
+["The Hog","F25","B2B","Marketing","Real-time web intelligence API for AI agents and GTM teams"],
+["Leadbay","F25","B2B","Sales","One MCP/API to find any information on companies and people"],
+["Hypercubic","F25","B2B","—","Agentic AI for mainframe operations and modernization"],
+["Jarmin","F25","B2B","—","AI employees for human-level roles"],
+["Alder","F25","B2B","Finance & Accounting","AI employees for finance and accounting"],
+["Zalos","F25","B2B","Finance & Accounting","Hire AI workers to run your finance department"],
+["Denki","F25","B2B","Finance & Accounting","The full-stack AI financial audit firm"],
+["Clerked","F25","B2B","Finance & Accounting","AI clerks that automate your payables"],
+["Cranston AI","F25","B2B","Finance & Accounting","AI tax prep and accounting software for CPA firms"],
+["Zarna","F25","B2B","Finance & Accounting","AI associates for middle-market private equity"],
+["Crunched","F25","B2B","Finance & Accounting","Excel AI analyst for power users"],
+["Relaw","F25","B2B","Legal","AI legal OS"],
+["Lexi","F25","B2B","Legal","AI operating system for legal teams"],
+["ComplyDo","F25","B2B","Legal","Global compliance for enterprises"],
+["MarkIt","F25","B2B","Operations","Workspaces for multi-market compliance"],
+["Scoop","F25","B2B","—","Automating regulatory submissions for life sciences"],
+["Clicks Health","F25","B2B","Productivity","AI agents for your healthcare back-office operations"],
+["Fastshot","F25","B2B","Eng, Product & Design","Lovable for mobile apps"],
+["Velvet","F25","B2B","—","Expressive conversational AI"],
+["Bolna AI","F25","B2B","—","Voice AI to enable India's next billion"],
+["GatherHQ","F26","B2B","Marketing","Applied AI for enterprise GTM"],
+["Spacesheep","F26","B2B","Productivity","The workspace for agents and teams"],
+["Boxes.dev","F26","B2B","Eng, Product & Design","Team development environments for coding with AI"],
+["FlashDrive","F26","B2B","Infrastructure","One shared drive for your team and all your AI agents"],
+["Maritime","F26","B2B","Infrastructure","The managed cloud for AI agents"],
+["Superserve","F26","B2B","Infrastructure","Virtual machines for long-horizon agents"],
+["Tilo","F26","B2B","Infrastructure","The operating system for AI agents"],
+["Tilion","F26","B2B","Infrastructure","Super fast, unblockable browser infra for agents"],
+["ObsessionDB","F26","B2B","Infrastructure","Real-time data warehouse for agents"],
+["Stacktrace","F26","B2B","Infrastructure","Control layer for AI agents"],
+["Terse","F26","B2B","Infrastructure","Open source infrastructure for multiplayer AI"],
+["GrayPass","F26","B2B","Infrastructure","Stop AI agents from taking unauthorized actions inside user accounts"],
+["Acyclic Labs","F26","B2B","Infrastructure","Benchmarks, RL environments and infra for scaling agent swarms"],
+["Pomerado","F26","B2B","Infrastructure","Turn any website into a deterministic API for your agents"],
+["Routant","F26","B2B","Infrastructure","Last-mile deployment and connectivity for agents as a service"],
+["Dreamscale Labs","F26","B2B","Infrastructure","Cloud inference for robotics"],
+["Hopper","F26","B2B","Infrastructure","The inference cloud for voice"],
+["RouterPlus","F26","B2B","—","Marketplace for AI inference: the right model at the best price"],
+["Caveman","F26","B2B","—","Infrastructure for efficient AI"],
+["Nodus Compute","F26","B2B","—","Maximize the AI you get from your infrastructure"],
+["Munito AI","F26","B2B","Eng, Product & Design","Open-model AI cloud for Europe, private by default"],
+["Perceptual Labs","F26","B2B","Infrastructure","Weight-space programming lab"],
+["Latent","F26","B2B","—","Automated post-training for LLMs"],
+["OpenLake Technologies","F26","B2B","—","Deploy models that improve in real time"],
+["Epsilab","F26","B2B","—","Long-horizon reinforcement learning environments from real-life data"],
+["Perit.AI","F26","B2B","—","Expert-collected voice and RL training data for frontier AI labs"],
+["The Agentic Data Co.","F26","B2B","—","Training data for speech models"],
+["Papaya","F26","B2B","—","Continuously improve the quality of your AI agents"],
+["Mirrors","F26","B2B","Eng, Product & Design","Real-time steering for production AI agents"],
+["Composal","F26","B2B","Eng, Product & Design","Always-on agents that don't wait to be prompted"],
+["Agent Relay","F26","B2B","Eng, Product & Design","Slack for your team's agents"],
+["OpenCrawl","F26","B2B","Eng, Product & Design","Multiplayer for your coding agents"],
+["Graphide","F26","B2B","—","Test runners 10x faster than GitHub, built for agents"],
+["Plover Labs","F26","B2B","Eng, Product & Design","Enable enterprises to ship agent code without human review"],
+["Rystic","F26","B2B","Eng, Product & Design","Test agents and code changes in high-fidelity simulated environments"],
+["Workers IO","F26","B2B","Eng, Product & Design","Simulation environments for verifying mission-critical software"],
+["Repovive","F26","B2B","—","Scaling formal verification for chips and critical software"],
+["Axiomat","F26","B2B","—","AI that never hallucinates"],
+["ByteAsk","F26","B2B","Eng, Product & Design","Software factory for high-performance C, C++ and CUDA"],
+["Proto","F26","B2B","Eng, Product & Design","The coding agent for product design"],
+["Aucert","F26","B2B","Eng, Product & Design","Expert AI agents that explore, understand and verify mobile apps"],
+["Phone Harness","F26","B2B","Eng, Product & Design","Let your agent use phones"],
+["OpenHack","F26","B2B","Security","Always-on AI security engineer"],
+["0.security","F26","B2B","Security","Open-source AI security agents for enterprise"],
+["Armorer Labs","F26","B2B","Security","AI agent security for regulated industries"],
+["DeepMark","F26","B2B","Security","Caller ID for voice AI"],
+["Verdun","F26","B2B","Security","Security monitoring service"],
+["Jinko","F26","B2B","—","Travel search and booking infrastructure for AI agents"],
+["Mogura","F26","B2B","—","Get your product discovered and chosen by AI agents"],
+["Sintropix","F26","B2B","Finance & Accounting","AI-native ERP that closes your books and files your taxes"],
+["Organizely","F26","B2B","Supply Chain","An AI-native ERP for American manufacturers"],
+["Asakana","F26","B2B","Supply Chain","Back-office automation for food distributors, no behaviour change"],
+["OpEra","F26","B2B","Supply Chain","Algorithmifying daily operational decisions for the physical economy"],
+["TrueMile","F26","B2B","Supply Chain","Instinct for small trucking companies and independent truckers"],
+["Praxis","F26","B2B","Legal","Agents that run law firm operations, from first inquiry to billing"],
+["Index Law","F26","B2B","—","Your company's AI lawyer"],
+["Elithia","F26","B2B","—","AI-native expert witness reports"],
+["Fleety","F26","B2B","—","Operating system for trades, starting with dispatch"],
+["Shire Intelligence","F26","B2B","—","We automate everything in restaurants except hospitality"],
+["Dualizer","F26","B2B","Eng, Product & Design","Agentic physics simulation that debottlenecks manufacturing"],
+["HyperBench","F26","B2B","Eng, Product & Design","AI agents for hardware/software co-development"],
+["Resin Technologies","F26","B2B","Eng, Product & Design","An AI-enabled electronics firm"],
+["ORO AI","F26","B2B","Eng, Product & Design","Simulations where AI learns to run businesses"],
+["Sona8","F26","B2B","Operations","AI context layer: interviews employees to map and automate workflows"],
+["Kiwi","F26","B2B","Operations","Your GTM agent's favourite data engineer"],
+["Rezora IO","F26","B2B","Operations","Shopify for AI voice agents: home services live in 10 minutes"],
+["Ploid","F26","B2B","Sales","The people data company for the agent era"],
+["Frontrunner","F26","B2B","Sales","Infra and agents for GTM"],
+["Lantern AI","F26","B2B","Human Resources","Agent-native ATS for enterprise"],
+["Spine","F26","B2B","Human Resources","Benefits, payroll and compliance for startups"],
+["Keres","F26","Industrials","Defense","Kill the drone, keep the jet. Reusable, unmanned jet fighters"],
+["Polemos Industries","F26","Industrials","Defense","AI-guided ballistic missiles, built for mass manufacturing"],
+["Caladh","F26","Industrials","Defense","Anti-drone defense for the maritime domain"],
+["Kairox Systems","F26","Industrials","Defense","Autonomous drones that fly and swim"],
+["Streamline Systems","F26","Industrials","Defense","Building the replacement for GPS"],
+["Super Powers Mobility","F26","Industrials","Defense","Defense-compliant modular battery packs and power systems"],
+["ChemPilot.ai","F26","Industrials","Defense","Discover novel defense-related materials and molecules"],
+["Foreshadow Industries","F26","Industrials","—","Defense robotics built on AI models that reason over space and time"],
+["Earendil Robotics","S26","Industrials","Defense","Drone swarm defence at a small-unit level"],
+["Vernius Systems","S26","Industrials","Defense","Mass-deployable radars for air defense"],
+["Greypoint Industries","S26","Industrials","Defense","Drone swarms that hunt hidden enemies"],
+["Isengard Industries","S26","Industrials","Defense","Mass-produced AI strike systems and counter-UAS"],
+["Hop Aero","S26","Industrials","Defense","Rocket cargo delivery to contested environments"],
+["UXDuck","F26","Industrials","Drones","Build better drones. Run better missions"],
+["Aviern","F26","Industrials","Drones","Unmanned cargo airplanes"],
+["Aikido Technologies","F26","Industrials","Energy","Offshore datacenters, powered by the wind"],
+["Atomarine","S26","Industrials","Energy","Floating nuclear-powered datacenters at sea"],
+["Viraj Aero","F26","Industrials","Energy","Gas turbines for datacenters"],
+["Liquid Energy","F26","Industrials","Energy","Self-contained solar-powered AI inference modules"],
+["Micora","F26","Industrials","Energy","Terrestrial-scale energy developer"],
+["HillStar","F26","Industrials","Energy","Helps utilities buy power"],
+["Talos","F26","Industrials","Energy","Predictive maintenance for critical grid infrastructure"],
+["Evardi","F26","Industrials","Energy","Automating outage engineering for the electric grid"],
+["Invertix","F26","Industrials","Energy","AI agents that build and run power plants"],
+["Contour","F26","Industrials","Energy","AI-native permitting for America's infrastructure"],
+["Kanopy","F26","Industrials","Energy","Computer vision operating layer for physical infrastructure"],
+["Marengo","S26","Industrials","Energy","AI-native engineering firm designing datacenters"],
+["Theseus Robotics","F26","Industrials","Manufacturing & Robotics","Humanoids to restock retail shelves and pick orders"],
+["Odin Robotics","F26","Industrials","Manufacturing & Robotics","Automating existing factories with robots that reprogram themselves"],
+["twentyfour26","F26","Industrials","Manufacturing & Robotics","Autonomous factories in America making machined parts under 24 hours"],
+["Silica","F26","Industrials","Manufacturing & Robotics","Actuators for physical AI"],
+["Hemlock","F26","Industrials","Manufacturing & Robotics","Force data collected at scale for training physical AI models"],
+["Nines","F26","Industrials","Manufacturing & Robotics","Robot pit crew for AI datacenters"],
+["Mantle Machines","F26","Industrials","Manufacturing & Robotics","The pit crew for machines and robots"],
+["Asim","F26","Industrials","Manufacturing & Robotics","Enable robots to operate safely in the real world"],
+["Hundred","F26","Industrials","Manufacturing & Robotics","Replacing human visual inspection for precision hardware parts"],
+["Deploy Robotics","F26","Industrials","Manufacturing & Robotics","Deploying AI-powered robots to automate complex tasks"],
+["Shepherd Robotics","F26","Industrials","Manufacturing & Robotics","Robots for high-skilled labour powering AI infrastructure"],
+["Antropi Robotics","F26","Industrials","Manufacturing & Robotics","Autonomous factories that turn designs into metal parts in days"],
+["horizontal.","F26","Industrials","Manufacturing & Robotics","AI agents that run autonomous factory operations end to end"],
+["Runtime","F26","Industrials","Manufacturing & Robotics","Agentic robotics"],
+["Applied Kinetics","F26","Industrials","Manufacturing & Robotics","AI-native manufacturing for datacenters"],
+["Archgen Labs","F26","Industrials","Manufacturing & Robotics","AI-native chip design stacking transistors in 3D"],
+["Primordiant","F26","Industrials","Manufacturing & Robotics","Autonomous labs run by AI and robot scientists, available as an API"],
+["Axonnic","F26","Industrials","Manufacturing & Robotics","Capturing human skill"],
+["Hebbian Robotics","S26","Industrials","Manufacturing & Robotics","Foundational infrastructure for physical AI"],
+["Robocurve","S26","Industrials","Manufacturing & Robotics","Evals for robots"],
+["Shiraz AI","S26","Industrials","Manufacturing & Robotics","Robots that learn on the job"],
+["Praxis Robotics","S26","Industrials","—","Turns real businesses into robotics data vendors"],
+["Aktoria Robotics","S26","Industrials","Manufacturing & Robotics","Human as API for robots"],
+["Neuron Industries","S26","Industrials","Manufacturing & Robotics","Industrial controllers built for AI"],
+["Neuromorphic","S26","Industrials","Manufacturing & Robotics","Building robots to automate wetlabs"],
+["Dawn Industries","S26","Industrials","Manufacturing & Robotics","Making robots easy to deploy in factories today"],
+["Salem Robotics","S26","Industrials","Manufacturing & Robotics","Deploying robots to replace workers in hazardous spaces"],
+["Grip","S26","Industrials","Manufacturing & Robotics","Robots for waste manipulation"],
+["Pacific","S26","Industrials","—","Robotic factories to mass produce datacenters"],
+["Cosmic Robotics","S26","Industrials","—","Autonomous construction on Earth and beyond"],
+["RATLOG","F26","Industrials","Aviation & Space","Reusable heavy-lift rockets"],
+["Orca Aerospace","F26","Industrials","Aviation & Space","AI satellite operators that live onboard the vehicle"],
+["Central Blue","F26","Industrials","Aviation & Space","The power grid for space: power-beaming satellites"],
+["Inflection Space Systems","F26","Industrials","Aviation & Space","Mass manufacturing satellites"],
+["Ethos Space Resources","S26","Industrials","Aviation & Space","Silicon made on the Moon, to power everything in space"],
+["Skymerse","S26","Industrials","Aviation & Space","Autopilot for flight operations"],
+["Nitroduck","F26","Industrials","Agriculture","Designs new flavours and pest resistance with CRISPR and AI"],
+["Lux Foods","F26","Industrials","Manufacturing & Robotics","Crops engineered for premium fruit, grown without sunlight"],
+["Bayworks","F26","Industrials","Automotive","Intelligence that keeps America's vehicles running"],
+["Ailit","F26","Industrials","Energy","Electrifying North American freight rail with swappable batteries"],
+["83 Sciences","S26","Industrials","—","AI-native materials discovery powered by unpublished experimental data"],
+["Verno","F26","Industrials","—","AI that executes engineering for chip fabs, energy and power plants"],
+["Redoubt Insurance","F26","Fintech","Insurance","Autonomous commercial insurance"],
+["Florin","S26","Fintech","Insurance","An AI-native insurance company that runs autonomously"],
+["PRINCEPS","S26","Fintech","Insurance","AI-native insurance company for the compute economy"],
+["Klaimee","X26","Fintech","Insurance","Liability insurance for AI agents"],
+["Huscarl","X26","Fintech","Insurance","Autonomous AI actuary for corporate insurance"],
+["Covera","F26","Fintech","Insurance","The AI quoting system for insurance brokers"],
+["Hesper AI","F26","Fintech","Insurance","AI agents for insurance claims investigation"],
+["Qlo","S26","Fintech","Insurance","Underwrite commercial insurance in Copilot or ChatGPT"],
+["Ignition Benefits","F26","Fintech","Insurance","The AI-native benefits brokerage"],
+["Ageospatial","F26","Fintech","Insurance","Physical intelligence for properties, land and infrastructure"],
+["Decent","F26","Fintech","Insurance","Your health plan should get better year-round"],
+["Denta","S26","Fintech","Insurance","Health insurance for startups"],
+["Locus","F25","Fintech","—","Payment infrastructure for AI agents"],
+["Agentcard","S26","Fintech","—","Let agents buy anything online"],
+["ernd","F26","Fintech","—","The credit card for AI companies"],
+["Versine","F26","Fintech","Consumer Finance","The agent-first consumer bank"],
+["Gravy","X26","Fintech","Consumer Finance","Agents that move money, trade stocks and file taxes"],
+["Uno Wallet","X26","Fintech","Payments","The AI mobile wallet that replaces Apple Pay"],
+["Fire Wallet","F26","Fintech","—","An end-to-end encrypted payments platform"],
+["Mnemonic Labs","F26","B2B","—","Building an AI-native Jane Street"],
+["Spectre Intelligence","S26","Fintech","Asset Management","A multi-strategy trading firm that trains AI traders"],
+["Prodigy Research","S26","Fintech","—","Training the world's best AI model for quantitative finance"],
+["Forward","F26","Fintech","Credit & Lending","AI-native lender for private credit"],
+["Elimentary","F26","Fintech","—","Agents that run fund operations for private credit"],
+["Masterpiece","X26","Fintech","Credit & Lending","Working capital for data companies training frontier AI"],
+["Computable","S26","Fintech","—","The matching engine for compute"],
+["Stoa","S26","Fintech","—","The market behind AI hardware"],
+["River Markets","X26","Fintech","—","Prime brokerage for prediction markets"],
+["Oasive","F26","Fintech","Asset Management","Credit research for bond investors"],
+["Volaren","F26","Fintech","Asset Management","Personal agent for retail investors"],
+["Soria","X26","Fintech","Asset Management","AI financial research terminal built for healthcare"],
+["TovenAI","S26","Fintech","Banking & Exchange","AI agents for compliance at institutional trading firms"],
+["Audun","S26","Fintech","—","AI-native debt collection company"],
+["Blinka","F26","Fintech","Banking & Exchange","Banking for US companies operating globally"],
+["Avout","F26","Fintech","—","Financing the physical buildout of the American frontier"],
+["Cesara","F26","Healthcare","—","An agentic trust layer for health systems"],
+["Archangel Health","F26","Healthcare","—","Infra to make AI safe enough to practice medicine"],
+["Kairos Health","F26","Healthcare","Healthcare IT","Healthcare practices on autopilot"],
+["Sutrix","F26","Healthcare","Healthcare IT","AI agents that clean clinical data for hospital research teams"],
+["Ascenix","F26","Healthcare","Healthcare IT","Agents to autonomously run senior homes"],
+["Hubble","S26","Healthcare","Healthcare IT","AI-native retrieval engine for medical records"],
+["Elite","S26","Healthcare","Healthcare IT","Healthcare AI"],
+["Avoca Systems","S26","Healthcare","—","The AI operating system for radiology networks"],
+["Radley","S26","Healthcare","—","The AI-native radiology practice"],
+["Altair Health","F26","Healthcare","Healthcare Services","Building the largest network of AI-native clinics"],
+["Allia Health","S26","Healthcare","Healthcare Services","AI-native medical group for mental health"],
+["Plena Health","X26","Healthcare","Healthcare Services","The AI operating system for specialty medical practices"],
+["Arctic Health","X26","Healthcare","Healthcare Services","AI-native credentialing and contracting for healthcare"],
+["Harbor","X26","Healthcare","—","AI-native CRO for clinical trial operations"],
+["Nxtcure Labs","F26","Healthcare","Therapeutics","AI CRO with digital twins"],
+["Insurf","S26","Healthcare","—","The AI-native decision layer for health insurance"],
+["Framewise Health","X26","Healthcare","—","AI-native patient engagement"],
+["Lattice Health","X26","Healthcare","—","Monitoring and governance for deployed medical imaging AI"],
+["BioStack Platforms","X26","Healthcare","—","Real-world training environments for healthcare AI models"],
+["Ordo Labs","F26","Healthcare","Drug Discovery","Regulated lab software, rebuilt around AI agents"],
+["Infera","X26","Healthcare","Industrial Bio","Control lab instruments with natural language"],
+["Halmos Labs","F26","Healthcare","Industrial Bio","One API to any physical experiment"],
+["Atlas Discovery","S26","Healthcare","Drug Discovery","AI-native pharma company"],
+["AbInitio Bio","X26","Healthcare","Drug Discovery","The intelligence layer for drug manufacturing"],
+["TareBio","S26","Healthcare","Drug Discovery","Vaccines for any cancer or infection in weeks"],
+["BioDelivera","F26","Healthcare","Therapeutics","Programmable drug delivery targeting only diseased cells"],
+["Helios Intelligence","F26","Healthcare","Consumer Health","At-home molecular body test: 1,000+ biomarkers from a drop of blood"],
+["Saccade","F26","Healthcare","Consumer Health","Building the earliest test for Alzheimer's biomarkers"],
+["Canos","F26","Healthcare","Diagnostics","AI-powered blood test to detect cancer in dogs"],
+["Preload","F26","Healthcare","Medical Devices","The physical intelligence layer for surgery"],
+["Rhem Labs","F26","Healthcare","Consumer Health","Robots that care for humans"],
+["Florascene","S26","Healthcare","—","Vibecode and deploy HIPAA-compliant internal tools, no eng team needed"],
+["STASIS","F26","Consumer","Consumer Electronics","Smart glasses reading the brain via eye movements"],
+["The Subvocal Company","F26","Consumer","Consumer Electronics","Talk to your computer without making a sound"],
+["Cyclon","F26","Consumer","Consumer Electronics","A phone where AI is the interface"],
+["Raven","F26","Consumer","Consumer Electronics","AI phone built around agents"],
+["antimattr","F26","Consumer","Consumer Electronics","Voice-first hardware interface for human-agent interaction"],
+["Vexo","F26","Consumer","Consumer Electronics","An AI bracelet that remembers your day and acts before you ask"],
+["Dydema","F26","Consumer","—","Control your computer with your thoughts, no surgery needed"],
+["ANORIA","X26","Consumer","Consumer Electronics","The first wearable that reads your emotions to enhance your EQ"],
+["Fort","W26","Consumer","Consumer Electronics","Strength tracking wearable"],
+["Pocket","W26","Consumer","—","Take notes in the real world"],
+["Confetti","F26","Consumer","—","Build hardware projects using plain-English prompts"],
+["Summer Engine","F26","Consumer","Gaming","The AI game engine"],
+["Melty","F26","Consumer","Gaming","Programmable games for RL and evals"],
+["CodeWisp","W26","Consumer","Gaming","Anyone can create real games with AI"],
+["Pax Historia","W26","Consumer","Gaming","AI-powered worldbuilding and gameplay platform"],
+["Yam","F26","Consumer","Gaming","AI-powered romance sims for women"],
+["General Context Labs","S26","Consumer","Gaming","Building products and datasets for frontier models"],
+["Mochi","S26","Consumer","Content","Watch and create anime"],
+["Audora","F26","Consumer","—","eBooks with AI for anime and fanfic"],
+["Vyra","F26","Consumer","Content","The personal content agent to grow any business"],
+["Grocalo","S26","Consumer","Content","AI brain for creators that runs their social content"],
+["Skillsync","W26","Consumer","Content","Substack for agent skills"],
+["Trepo","F26","Consumer","—","The agentic grocery shopper that knows what you have and need"],
+["Veeza AI","F26","Consumer","Travel","AI tourist visa agent for people with weak passports"],
+["Tsenta","S26","Consumer","Job & Career","AI career agent that finds matching jobs and applies on your behalf"],
+["RentAHuman","X26","Consumer","Job & Career","Marketplace for AI agents to hire humans"],
+["Anywhere","F26","Consumer","—","Your places, plans, friends and memories on one living map"],
+["Wondering","S26","Consumer","—","Duolingo for learning anything"],
+["Doomersion","W26","Consumer","—","Doomscroll to learn languages"],
+["Moonshot","S26","Consumer","—","Agents for the rest of us"],
+["HeyClicky","X26","Consumer","—","The simplest interface in the world to talk to AI models and spawn agents"],
+["Jcode","S26","Consumer","—","High-performance coding agents"],
+["Agentmart","W26","Consumer","—","AI agent marketplace"],
+["Mayflower","F25","Government","—","AI plug-in that automates HR immigration screening and compliance"],
+["Semble","F25","Real Estate & Construction","—","Takeoffs, design and field work, powered by AI"],
+["Moving Atoms","S26","Industrials","Manufacturing & Robotics","AI scan to BIM"],
+["Drafted","X26","Consumer","—","Design your home instantly with AI"]
+];
+
+const BATCH_LABEL = {
+  S23: "Summer 2023", S24: "Summer 2024",
+  F25: "Fall 2025", W26: "Winter 2026", X26: "Spring 2026", S26: "Summer 2026", F26: "Fall 2026"
+};
+const BATCH_ORDER = ["S23","S24","F25","W26","X26","S26","F26"];
+
+/* ============================================================
+   Chart 1 — 100% stacked composition
+   ============================================================ */
+const cssv = n => getComputedStyle(document.documentElement).getPropertyValue("--" + n).trim();
+
+function buildMixLegend() {
+  const el = document.getElementById("mix-legend");
+  el.innerHTML = SECTORS.map(s =>
+    `<span><i style="background:var(--${s.v})"></i>${s.key}</span>`).join("");
+}
+
+function drawMix() {
+  const W = 920, rowH = 46, gap = 16, padL = 54, padR = 10, padT = 6;
+  const H = padT + MIX.years.length * (rowH + gap);
+  const inner = W - padL - padR;
+  const tip = document.getElementById("mix-tip");
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Stacked bars showing each year's sector mix as a share of the cohort">`;
+
+  MIX.years.forEach((yr, i) => {
+    const y = padT + i * (rowH + gap);
+    const total = MIX.totals[i];
+    svg += `<text x="0" y="${y + rowH / 2 + 5}" font-size="14" font-family="${"IBM Plex Mono, monospace"}" fill="${cssv("ink-2")}">${yr}</text>`;
+    let x = padL;
+    SECTORS.forEach((s, si) => {
+      const c = MIX.counts[s.key][i];
+      const pct = c / total * 100;
+      let w = inner * pct / 100;
+      const isFirst = si === 0, isLast = si === SECTORS.length - 1;
+      const seg = Math.max(w - (isLast ? 0 : 2), 1);
+      const r = 4;
+      const path = roundedSeg(x, y, seg, rowH, isFirst ? r : 0, isLast ? r : 0);
+      svg += `<path d="${path}" fill="var(--${s.v})" class="seg" data-y="${yr}" data-s="${s.key}" data-c="${c}" data-p="${pct.toFixed(1)}" data-cx="${x + seg / 2}" data-cy="${y}"></path>`;
+      if (pct >= 5) {
+        svg += `<text x="${x + seg / 2}" y="${y + rowH / 2 + 5}" text-anchor="middle" font-size="13" font-weight="600" font-family="IBM Plex Sans, sans-serif" fill="${s.key === "Fintech" ? "#0b0b0b" : "#ffffff"}" pointer-events="none">${pct.toFixed(1)}%</text>`;
+      }
+      x += w;
+    });
+    svg += `<text x="${W}" y="${y + rowH / 2 + 5}" text-anchor="end" font-size="0" fill="none">${total}</text>`;
+  });
+  svg += `</svg>`;
+  const plot = document.getElementById("mix-plot");
+  plot.insertAdjacentHTML("afterbegin", svg);
+  wireTips(plot, tip, el => {
+    const n = Number(el.dataset.c).toLocaleString();
+    return `<b>${el.dataset.p}%</b> &nbsp;${el.dataset.s} · ${el.dataset.y}<br>${n} companies`;
+  }, W, H);
+}
+
+function roundedSeg(x, y, w, h, rl, rr) {
+  rl = Math.min(rl, w / 2); rr = Math.min(rr, w / 2);
+  return `M${x + rl},${y} H${x + w - rr} ${rr ? `a${rr},${rr} 0 0 1 ${rr},${rr}` : ""} V${y + h - rr} ${rr ? `a${rr},${rr} 0 0 1 ${-rr},${rr}` : ""} H${x + rl} ${rl ? `a${rl},${rl} 0 0 1 ${-rl},${-rl}` : ""} V${y + rl} ${rl ? `a${rl},${rl} 0 0 1 ${rl},${-rl}` : ""} Z`;
+}
+
+/* ============================================================
+   Chart 2 — totals by sector
+   ============================================================ */
+function drawTot() {
+  const W = 920, rowH = 26, gap = 12, padL = 190, padR = 56, padT = 10;
+  const H = padT + TOTALS.length * (rowH + gap);
+  const inner = W - padL - padR;
+  const max = 1600;
+  const ticks = [0, 400, 800, 1200, 1600];
+  let svg = `<svg viewBox="0 0 ${W} ${H + 24}" role="img" aria-label="Horizontal bars of total company counts by sector, 2023 to 2026">`;
+
+  ticks.forEach(t => {
+    const x = padL + inner * t / max;
+    svg += `<line x1="${x}" y1="${padT - 4}" x2="${x}" y2="${H - gap + 4}" stroke="${cssv("grid")}" stroke-width="1"></line>`;
+    svg += `<text x="${x}" y="${H + 12}" text-anchor="middle" font-size="12" font-family="IBM Plex Mono, monospace" fill="${cssv("ink-3")}">${t.toLocaleString()}</text>`;
+  });
+
+  TOTALS.forEach((row, i) => {
+    const [name, val] = row;
+    const y = padT + i * (rowH + gap);
+    const w = Math.max(inner * val / max, 2);
+    svg += `<text x="${padL - 12}" y="${y + rowH / 2 + 5}" text-anchor="end" font-size="13.5" font-family="IBM Plex Sans, sans-serif" fill="${cssv("ink-2")}">${name}</text>`;
+    svg += `<path d="${roundedSeg(padL, y, w, rowH, 0, 4)}" fill="var(--series-1)" class="seg" data-n="${name}" data-v="${val}" data-cx="${padL + w}" data-cy="${y}"></path>`;
+    svg += `<text x="${padL + w + 10}" y="${y + rowH / 2 + 5}" font-size="13" font-weight="600" font-family="IBM Plex Mono, monospace" fill="${cssv("ink")}">${val.toLocaleString()}</text>`;
+  });
+  svg += `<line x1="${padL}" y1="${padT - 4}" x2="${padL}" y2="${H - gap + 4}" stroke="${cssv("baseline")}" stroke-width="1"></line>`;
+  svg += `</svg>`;
+  const plot = document.getElementById("tot-plot");
+  plot.insertAdjacentHTML("afterbegin", svg);
+  wireTips(plot, document.getElementById("tot-tip"), el =>
+    `<b>${Number(el.dataset.v).toLocaleString()}</b> companies<br>${el.dataset.n}`, W, H + 24);
+}
+
+/* ---------- shared hover layer ---------- */
+function wireTips(plot, tip, fmt, vbW, vbH) {
+  plot.addEventListener("pointermove", e => {
+    const seg = e.target.closest(".seg");
+    if (!seg) { tip.style.opacity = 0; return; }
+    const r = plot.getBoundingClientRect();
+    const sx = r.width / vbW;
+    tip.innerHTML = fmt(seg);
+    tip.style.left = (Number(seg.dataset.cx) * sx) + "px";
+    tip.style.top = (Number(seg.dataset.cy) * (r.height / vbH)) + "px";
+    tip.style.opacity = 1;
+  });
+  plot.addEventListener("pointerleave", () => { tip.style.opacity = 0; });
+}
+
+/* ---------- chart/table toggles ---------- */
+function mixTableHTML() {
+  let h = `<table><thead><tr><th>Sector</th>`;
+  MIX.years.forEach(y => h += `<th class="num">${y}</th>`);
+  h += `</tr></thead><tbody>`;
+  SECTORS.forEach(s => {
+    h += `<tr><td>${s.key}</td>`;
+    MIX.years.forEach((y, i) => {
+      const c = MIX.counts[s.key][i], p = (c / MIX.totals[i] * 100).toFixed(1);
+      h += `<td class="num">${p}% <span style="color:var(--ink-3)">(${c})</span></td>`;
+    });
+    h += `</tr>`;
+  });
+  h += `<tr><td><strong>Cohort total</strong></td>`;
+  MIX.totals.forEach(t => h += `<td class="num"><strong>${t}</strong></td>`);
+  return h + `</tr></tbody></table>`;
+}
+function totTableHTML() {
+  let h = `<table><thead><tr><th>Sector</th><th class="num">Companies</th><th class="num">Share</th></tr></thead><tbody>`;
+  TOTALS.forEach(([n, v]) => {
+    h += `<tr><td>${n}</td><td class="num">${v.toLocaleString()}</td><td class="num">${(v / 2559 * 100).toFixed(1)}%</td></tr>`;
+  });
+  return h + `</tbody></table>`;
+}
+document.getElementById("mix-table").innerHTML = mixTableHTML();
+document.getElementById("tot-table").innerHTML = totTableHTML();
+
+document.querySelectorAll(".viewtog button").forEach(b => {
+  b.addEventListener("click", () => {
+    const t = b.dataset.target, view = b.dataset.view;
+    document.querySelectorAll(`.viewtog button[data-target="${t}"]`)
+      .forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    document.getElementById(t + "-plot").hidden = view !== "chart";
+    document.getElementById(t + "-table").hidden = view !== "table";
+    const lg = document.getElementById(t + "-legend");
+    if (lg) lg.hidden = view !== "chart";
+  });
+});
+
+/* ============================================================
+   Stack layers
+   ============================================================ */
+document.getElementById("layers").innerHTML = LAYERS.map((l, i) => `
+  <article class="layer panel">
+    <div class="ln">${String(i + 1).padStart(2, "0")}</div>
+    <div>
+      <h4>${l.n}</h4>
+      <p class="what">${l.what}</p>
+      <p class="hard">${l.hard}</p>
+      <div class="cos">${l.cos.map(c => `<span class="co">${c}</span>`).join("")}</div>
+    </div>
+  </article>`).join("");
+
+/* ============================================================
+   Moat chips
+   ============================================================ */
+const CHIP_ICON = {
+  strong: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5 4.6 9 10 3.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  mixed:  '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M6 3.6v2.9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  weak:   '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
+};
+document.querySelectorAll("#moat-table td[data-chip]").forEach(td => {
+  const k = td.dataset.chip;
+  td.innerHTML = `<span class="chip ${k}">${CHIP_ICON[k]}${td.textContent.trim()}</span>`;
+});
+
+/* ============================================================
+   Company browser
+   ============================================================ */
+const SECTOR_VAR = { "B2B": "series-1", "Industrials": "series-2", "Healthcare": "series-3",
+  "Fintech": "series-4", "Consumer": "series-5" };
+
+const bsel = document.getElementById("fbatch");
+BATCH_ORDER.forEach(b => {
+  if (!CO.some(c => c[1] === b)) return;
+  const o = document.createElement("option");
+  o.value = b; o.textContent = BATCH_LABEL[b] || b;
+  bsel.appendChild(o);
+});
+
+const q = document.getElementById("q"), fs = document.getElementById("fsector"),
+      fb = document.getElementById("fbatch"), list = document.getElementById("colist"),
+      cnt = document.getElementById("count");
+
+function current() {
+  const term = q.value.trim().toLowerCase(), s = fs.value, b = fb.value;
+  return CO.filter(c =>
+    (!s || c[2] === s) && (!b || c[1] === b) &&
+    (!term || (c[0] + " " + c[4] + " " + c[3]).toLowerCase().includes(term))
+  );
+}
+function render() {
+  const rows = current();
+  cnt.textContent = rows.length + (rows.length === 1 ? " company" : " companies");
+  if (!rows.length) {
+    list.innerHTML = `<p class="empty">No companies match that. Try a broader term, or reset the filters.</p>`;
+    return;
+  }
+  list.innerHTML = `<div class="tbl-scroll"><table id="cotable">
+    <thead><tr><th>Company</th><th>Batch</th><th>Sector</th><th>Tag</th><th>What they say they do</th></tr></thead>
+    <tbody>${rows.map(c => `<tr>
+      <td><strong>${c[0]}</strong></td>
+      <td><span class="bq">${BATCH_LABEL[c[1]] || c[1]}</span></td>
+      <td><span class="sdot"><i style="background:var(--${SECTOR_VAR[c[2]] || "series-6"})"></i>${c[2]}</span></td>
+      <td style="color:var(--ink-2);font-size:12.5px">${c[3]}</td>
+      <td>${c[4]}</td></tr>`).join("")}</tbody></table></div>`;
+}
+[q, fs, fb].forEach(el => el.addEventListener("input", render));
+document.getElementById("reset").addEventListener("click", () => {
+  q.value = ""; fs.value = ""; fb.value = ""; render();
+});
+render();
+
+/* Markdown export hands over every row, not just the filtered ones */
+addEventListener("claude:export", e => {
+  e.detail.setRows("#cotable", CO.map(c => ({
+    Company: c[0], Batch: BATCH_LABEL[c[1]] || c[1], Sector: c[2], Tag: c[3], Description: c[4]
+  })));
+});
+
+/* ============================================================
+   Section rail
+   ============================================================ */
+const links = [...document.querySelectorAll("nav.rail a")];
+const obs = new IntersectionObserver(entries => {
+  entries.forEach(en => {
+    if (!en.isIntersecting) return;
+    links.forEach(a => a.setAttribute("aria-current", String(a.getAttribute("href") === "#" + en.target.id)));
+  });
+}, { rootMargin: "-50% 0px -45% 0px" });
+document.querySelectorAll("main section").forEach(s => obs.observe(s));
+
+/* ============================================================
+   Draw
+   ============================================================ */
+buildMixLegend();
+drawMix();
+drawTot();
+</script>
+
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

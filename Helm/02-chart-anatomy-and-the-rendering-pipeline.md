@@ -46,23 +46,25 @@ charts/checkout-api/
 
 The rules about this layout that are not obvious:
 
-- **Anything in `templates/` whose filename starts with `_` is not rendered as a manifest.** It is
-  still *parsed*, so the named templates it defines are available everywhere. This is why
-  `_helpers.tpl` works and why a syntax error in it breaks every other file.
-- **Files in `templates/` are rendered in lexical order, but the *output* is not applied in that
-  order.** Helm sorts the resulting objects by kind. `T-13` covers the sort and what it does not
-  give you.
-- **`templates/NOTES.txt` is rendered with the same context as everything else** and its output is
-  printed to the terminal. It is the only place a chart can talk to the person installing it, and
-  it is routinely stale. A good `NOTES.txt` prints the URL the service is now reachable at and the
-  command to check it; a bad one prints instructions from two years ago.
-- **Subdirectories under `templates/` are rendered too**, at any depth. `templates/tests/` is a
-  convention, not a mechanism — nothing special happens to that directory; the files in it happen
-  to carry test hook annotations.
-- **`crds/` is not templated.** The files there are applied as literal YAML. You cannot put
-  `{{ .Values.x }}` in a CRD and have it substituted. People try this constantly.
-- **`charts/` can contain either unpacked directories or `.tgz` files**, and Helm reads both. Which
-  you commit is doc 09's question; both are done in practice.
+- **Anything in** `templates/` **whose filename starts with** `_` **is not rendered as a manifest.** It is
+still *parsed*, so the named templates it defines are available everywhere. This is why
+`_helpers.tpl` works and why a syntax error in it breaks every other file.
+- **Files in** `templates/` **are rendered in lexical order, but the *output* is not applied in that
+order.** Helm sorts the resulting objects by kind. `T-13` covers the sort and what it does not
+give you.
+- `templates/NOTES.txt` **is rendered with the same context as everything else** and its output is
+printed to the terminal. It is the only place a chart can talk to the person installing it, and
+it is routinely stale. A good `NOTES.txt` prints the URL the service is now reachable at and the
+command to check it; a bad one prints instructions from two years ago.
+- **Subdirectories under** `templates/` **are rendered too**, at any depth. `templates/tests/` is a
+convention, not a mechanism — nothing special happens to that directory; the files in it happen
+to carry test hook annotations.
+- `crds/` **is not templated.** The files there are applied as literal YAML. You cannot put
+`{{ .Values.x }}` in a CRD and have it substituted. People try this constantly.
+- `charts/` **can contain either unpacked directories or** `.tgz` **files**, and Helm reads both. Which
+you commit is doc 09's question; both are done in practice.
+
+
 
 ### `Chart.yaml`, field by field
 
@@ -85,14 +87,14 @@ annotations:
 
 Two of these cause real confusion.
 
-**`version` versus `appVersion`.** `version` is the version of the *package* — bump it when you
+`version` **versus** `appVersion`**.** `version` is the version of the *package* — bump it when you
 change a template. `appVersion` is the version of the *software* — bump it when you build a new
 image. They move independently: a chart change that adds a PodDisruptionBudget bumps `version` and
 not `appVersion`. Helm enforces SemVer on `version` and nothing at all on `appVersion`, which is
 why `appVersion` must be quoted — an unquoted `appVersion: 1.20` is the float `1.2`, and your
 image tag becomes `1.2`. That is `T-05` in its most common form.
 
-⚠️ **`kubeVersion` is checked against the cluster's reported version at install time**, and it is
+⚠️ `kubeVersion` **is checked against the cluster's reported version at install time**, and it is
 a SemVer *range*, so `>=1.27.0-0` — note the `-0` — is required to match pre-release versions.
 Without the `-0`, the constraint `>=1.27.0` does not match `1.27.0-eks-a1b2c3`, and your chart
 refuses to install on EKS. This catches people once, memorably.
@@ -147,6 +149,8 @@ flowchart TD
     J --> K["11 · Sort the manifest by resource kind<br/>fixed InstallOrder list"]
 ```
 
+
+
 Three things about this sequence are worth dwelling on.
 
 **Step 6 parses everything together.** A missing `{{ end }}` in `_helpers.tpl` produces an error
@@ -173,14 +177,16 @@ it exists. Without it, a YAML error tells you nothing; with it, you see the brok
 
 Five objects, and the distinctions between them matter.
 
-| Object | Contains | Notes |
-|---|---|---|
-| `.Values` | The coalesced values | The only part the user controls |
-| `.Release` | `.Name`, `.Namespace`, `.Revision`, `.IsInstall`, `.IsUpgrade`, `.Service` | `.Revision` is 1 on install. `.Service` is always the string `Helm` |
-| `.Chart` | Everything in `Chart.yaml` — `.Name`, `.Version`, `.AppVersion`, `.Annotations` | Read-only. Note `.Chart.Name` is the *chart's* name, not the release's |
-| `.Capabilities` | `.KubeVersion`, `.APIVersions`, `.HelmVersion` | Queried from the cluster during install; **faked** during `helm template` (`T-10`) |
-| `.Files` | Access to non-template files in the chart | `.Get`, `.GetBytes`, `.Glob`, `.Lines`, `.AsConfig`, `.AsSecrets` |
-| `.Template` | `.Name` (current file path), `.BasePath` | Useful in error messages and named templates |
+
+| Object          | Contains                                                                        | Notes                                                                              |
+| --------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `.Values`       | The coalesced values                                                            | The only part the user controls                                                    |
+| `.Release`      | `.Name`, `.Namespace`, `.Revision`, `.IsInstall`, `.IsUpgrade`, `.Service`      | `.Revision` is 1 on install. `.Service` is always the string `Helm`                |
+| `.Chart`        | Everything in `Chart.yaml` — `.Name`, `.Version`, `.AppVersion`, `.Annotations` | Read-only. Note `.Chart.Name` is the *chart's* name, not the release's             |
+| `.Capabilities` | `.KubeVersion`, `.APIVersions`, `.HelmVersion`                                  | Queried from the cluster during install; **faked** during `helm template` (`T-10`) |
+| `.Files`        | Access to non-template files in the chart                                       | `.Get`, `.GetBytes`, `.Glob`, `.Lines`, `.AsConfig`, `.AsSecrets`                  |
+| `.Template`     | `.Name` (current file path), `.BasePath`                                        | Useful in error messages and named templates                                       |
+
 
 Inside a subchart, `.Values` is scoped to *that subchart's* values, `.Chart` is the subchart's
 `Chart.yaml`, and `.Release` is shared with the parent. This scoping is doc 08's main subject and
@@ -194,18 +200,18 @@ twenty functions, and here they are with the reason each exists.
 
 ### The ones you cannot avoid
 
-**`toYaml`** — serialise a value as YAML. Used for any nested structure the user supplies:
+`toYaml` — serialise a value as YAML. Used for any nested structure the user supplies:
 
 ```yaml
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
 ```
 
-**`nindent N`** — newline, then indent every line by N spaces. The workhorse. `nindent` is
+`nindent N` — newline, then indent every line by N spaces. The workhorse. `nindent` is
 `indent` with a leading newline, and it exists precisely because the pattern above needs both.
 Getting `N` right is manual counting, and getting it wrong is `T-01`.
 
-**`quote`** — wrap in double quotes and escape. Required for anything that might look like a
+`quote` — wrap in double quotes and escape. Required for anything that might look like a
 number or a boolean to a YAML parser:
 
 ```yaml
@@ -216,7 +222,7 @@ number or a boolean to a YAML parser:
 Without `quote`, a `logLevel` of `off` becomes the boolean `false` under YAML 1.1 parsing, and the
 API server rejects a boolean where it wants a string. `T-05`.
 
-**`default`** — supply a fallback. ⚠️ `default` fires on *any* empty value, which in Go template
+`default` — supply a fallback. ⚠️ `default` fires on *any* empty value, which in Go template
 terms includes `0`, `false`, and the empty string. So
 `{{ .Values.replicaCount | default 3 }}` silently turns a deliberate `replicaCount: 0` into 3, and
 you cannot scale a service to zero. If zero or false is a meaningful value, test explicitly:
@@ -228,7 +234,7 @@ replicas: {{ if kindIs "invalid" .Values.replicaCount }}3{{ else }}{{ .Values.re
 That is ugly, and the ugliness is the point — `default` is convenient and subtly wrong for numeric
 and boolean values.
 
-**`required "message" .Values.x`** — fail the render with your message if the value is absent.
+`required "message" .Values.x` — fail the render with your message if the value is absent.
 This is how you make a mandatory value mandatory:
 
 ```yaml
@@ -239,7 +245,7 @@ Without `required`, a missing value renders as the empty string and you get
 `image: ":2026.09.17"`, which fails at the API server with a message about the image reference
 rather than about your values. `T-07`.
 
-**`include` versus `template`.** Both invoke a named template. `template` is a *statement* — it
+`include` **versus** `template`**.** Both invoke a named template. `template` is a *statement* — it
 writes directly to the output and **cannot be piped**. `include` is a *function* — it returns a
 string, so it can be piped. Which means this works:
 
@@ -255,10 +261,10 @@ and this does not, and fails with a parse error that does not mention piping:
     {{- template "riverbend-common.labels" . | nindent 4 }}   # WRONG
 ```
 
-**Use `include` always.** There is no case where `template` is better, and making it a blanket
+**Use** `include` **always.** There is no case where `template` is better, and making it a blanket
 rule removes a whole class of confusion. `T-04`.
 
-**`tpl`** — render a string as a template. This lets a *value* contain template syntax:
+`tpl` — render a string as a template. This lets a *value* contain template syntax:
 
 ```yaml
 # values.yaml
@@ -278,20 +284,24 @@ cluster objects. A tenant who can supply values to a chart that `tpl`s them can 
 
 ### The ones that show up in every real chart
 
-| Function | What it does | Where you meet it |
-|---|---|---|
-| `trunc N` | Truncate to N characters | The 63-character label limit — always with `trimSuffix` |
-| `trimSuffix "-"` | Remove a trailing character | Because `trunc 63` can leave a dangling `-`, which is invalid in a name |
-| `printf` | Format a string | Building names: `printf "%s-%s" .Release.Name .Chart.Name` |
-| `b64enc` / `b64dec` | Base64 | Secret data must be base64 in the manifest |
-| `sha256sum` | Hash | The ConfigMap-checksum annotation pattern, below |
-| `toJson` / `fromJson` | JSON round-trip | Annotations that must hold JSON |
-| `dict` / `list` / `merge` | Build maps and lists | Composing values inside a library template |
-| `hasKey` | Map key exists | Distinguishing "absent" from "set to empty" |
-| `kindIs` | Type check | Guarding against a user passing a string where a map is expected |
-| `genCA` / `genSignedCert` | Generate a certificate | Webhook TLS, and see `T-11` for why it is dangerous |
-| `lookup` | Read a live cluster object | See `T-11`. Powerful and impure |
-| `semverCompare` | Compare versions | `{{ if semverCompare ">=1.29-0" .Capabilities.KubeVersion.Version }}` |
+
+| Function                  | What it does                | Where you meet it                                                       |
+| ------------------------- | --------------------------- | ----------------------------------------------------------------------- |
+| `trunc N`                 | Truncate to N characters    | The 63-character label limit — always with `trimSuffix`                 |
+| `trimSuffix "-"`          | Remove a trailing character | Because `trunc 63` can leave a dangling `-`, which is invalid in a name |
+| `printf`                  | Format a string             | Building names: `printf "%s-%s" .Release.Name .Chart.Name`              |
+| `b64enc` / `b64dec`       | Base64                      | Secret data must be base64 in the manifest                              |
+| `sha256sum`               | Hash                        | The ConfigMap-checksum annotation pattern, below                        |
+| `toJson` / `fromJson`     | JSON round-trip             | Annotations that must hold JSON                                         |
+| `dict` / `list` / `merge` | Build maps and lists        | Composing values inside a library template                              |
+| `hasKey`                  | Map key exists              | Distinguishing "absent" from "set to empty"                             |
+| `kindIs`                  | Type check                  | Guarding against a user passing a string where a map is expected        |
+| `genCA` / `genSignedCert` | Generate a certificate      | Webhook TLS, and see `T-11` for why it is dangerous                     |
+| `lookup`                  | Read a live cluster object  | See `T-11`. Powerful and impure                                         |
+| `semverCompare`           | Compare versions            | `{{ if semverCompare ">=1.29-0" .Capabilities.KubeVersion.Version }}`   |
+
+
+
 
 ### The one pattern worth memorising
 
@@ -321,6 +331,8 @@ per deploy, the annotation changes every time and tells you nothing — put only
 configuration-like parts in the hashed file.
 
 ## The `T-` failure catalogue
+
+
 
 ### T-01 · `toYaml` without `nindent`, or with the wrong indent
 
@@ -358,15 +370,17 @@ they can differ if the whole block is inside a conditional.
 
 **Prevent.** Three things, in order of effectiveness:
 
-1. **Make `{{- toYaml X | nindent N }}` the only allowed form** in review. A bare `toYaml` without
-   a pipe to `nindent` or `indent` is a bug with a very small number of exceptions.
+1. **Make** `{{- toYaml X | nindent N }}` **the only allowed form** in review. A bare `toYaml` without
+  a pipe to `nindent` or `indent` is a bug with a very small number of exceptions.
 2. **Render in CI and parse the output**, which catches this without a cluster:
-   ```bash
+  ```bash
    helm template checkout-api ./charts/checkout-api -f envs/prod-use1.yaml | kubeconform -strict -
-   ```
+  ```
 3. **Put the block in a library template** so the indentation is written once (doc 08). At
-   Riverbend, `resources` is rendered by `riverbend-common.deployment`, so no service chart
+  Riverbend, `resources` is rendered by `riverbend-common.deployment`, so no service chart
    contains a `toYaml` at all — which removed this entire failure class from 240 charts.
+
+
 
 ### T-02 · Whitespace control that eats a list item
 
@@ -400,7 +414,7 @@ helm template checkout-api ./charts/checkout-api | sed -n '20,40p' | cat -A | he
 
 **Recover.** Remove the `-}}`.
 
-**Prevent.** A style rule: **`{{-` at the start of a line, never `-}}` at the end**, with the
+**Prevent.** A style rule: `{{-` **at the start of a line, never** `-}}` **at the end**, with the
 exception of `{{- end -}}` at the very end of a named template in a `.tpl` file, where there is no
 YAML to break. Enforceable with a grep in CI:
 
@@ -408,6 +422,8 @@ YAML to break. Enforceable with a grep in CI:
 grep -rn -- '-}}' charts/*/templates/*.yaml && \
   { echo "use {{- at line start, not -}} at line end"; exit 1; }
 ```
+
+
 
 ### T-03 · A template that silently renders to nothing
 
@@ -503,9 +519,9 @@ is YAML, so you get two rounds of coercion. Specifically:
 - `1.20` is a float. Floats drop trailing zeros. `1.20` → `1.2`.
 - Large integers can render in scientific notation once they have been through a float.
 - YAML 1.1 — which the Kubernetes ecosystem largely still follows — treats `yes`, `no`, `on`,
-  `off`, `true`, `false`, `y`, `n` as booleans. So `logLevel: off` is `false`, and
-  `enableFeature: no` is `false` (which happens to be right), and a Norwegian country code `no` is
-  also `false` (which is not).
+`off`, `true`, `false`, `y`, `n` as booleans. So `logLevel: off` is `false`, and
+`enableFeature: no` is `false` (which happens to be right), and a Norwegian country code `no` is
+also `false` (which is not).
 - Version strings like `3.10` sort and compare as floats, so `3.10 < 3.9`.
 
 **Confirm it.** Render and look at the actual bytes:
@@ -521,6 +537,7 @@ helm template checkout-api ./charts/checkout-api | grep -E 'image:|value:'
 image:
   tag: "2026.09.17"     # quoted here
 ```
+
 ```yaml
 # templates/deployment.yaml
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"   # and quoted here
@@ -564,10 +581,10 @@ different objects with the same name, one silently overwriting the other, or a D
 **Mechanism.** Three limits stack up:
 
 1. **Kubernetes label values are limited to 63 characters.** Object names in most kinds are
-   limited to 253, but names that become label values (and Helm's generated `selector` labels do)
+  limited to 253, but names that become label values (and Helm's generated `selector` labels do)
    are bound by 63.
 2. **Helm limits release names to 53 characters.** The reason is arithmetic: Helm stores release
-   metadata in labels, and needs room for the `sh.helm.release.v1.` prefix and the `.vNNN` suffix
+  metadata in labels, and needs room for the `sh.helm.release.v1.` prefix and the `.vNNN` suffix
    within 63.
 3. So **every chart truncates**, with the standard helper:
 
@@ -609,19 +626,9 @@ rather than derived.
 **Prevent.** Two rules that between them eliminate this:
 
 1. **Cap release names at 40 characters in CI**, not 53. The extra 13 characters of headroom
-   absorb every `-metrics`, `-headless` and `-config` suffix your templates add.
+  absorb every `-metrics`, `-headless` and `-config` suffix your templates add.
 2. **Hash rather than truncate when you must shorten.** A truncation that loses the distinguishing
-   part is silent; a hash is not:
-   ```yaml
-   {{- define "checkout-api.fullname" -}}
-   {{- $n := printf "%s-%s" .Release.Name .Chart.Name -}}
-   {{- if gt (len $n) 63 -}}
-   {{- printf "%s-%s" (trunc 54 $n | trimSuffix "-") (sha256sum $n | trunc 8) -}}
-   {{- else -}}
-   {{- $n -}}
-   {{- end -}}
-   {{- end -}}
-   ```
+  part is silent; a hash is not:
    Collisions now require a SHA-256 prefix collision, which is not going to happen to you.
 
 ⚠️ Changing a fullname helper on an *existing* release renames every object, which for a
@@ -657,6 +664,8 @@ satisfies a schema of `type: string` but is still wrong):
 {{ required "image.tag must be set to an immutable tag; 'latest' is rejected in CI" .Values.image.tag }}
 ```
 
+
+
 ### T-08 · `.Release.Name` versus `.Chart.Name` versus the fullname
 
 **What you see.** After renaming a release, or after switching from
@@ -667,12 +676,12 @@ in one namespace collide because the chart hard-coded `.Chart.Name` into object 
 **Mechanism.** Three different names, three different behaviours:
 
 - `.Release.Name` — what the user typed. Changes if they install under a different name. Unique
-  per namespace.
+per namespace.
 - `.Chart.Name` — from `Chart.yaml`. The same for every release of that chart, so using it alone
-  in an object name means two releases of the chart in one namespace collide.
+in an object name means two releases of the chart in one namespace collide.
 - The **fullname** helper — conventionally `.Release.Name` plus `.Chart.Name`, unless
-  `.Release.Name` already contains the chart name, in which case just the release name. That
-  conditional is why the standard helper is longer than you would expect:
+`.Release.Name` already contains the chart name, in which case just the release name. That
+conditional is why the standard helper is longer than you would expect:
 
 ```yaml
 {{- define "checkout-api.fullname" -}}
@@ -695,7 +704,7 @@ you should not simplify the helper.
 
 **Confirm it.** `helm get manifest` and read the names.
 
-**Prevent.** ⚠️ **Never put a name that can change into a `selector`.** A Deployment's
+**Prevent.** ⚠️ **Never put a name that can change into a** `selector`**.** A Deployment's
 `spec.selector` is immutable; if your selector labels include the fullname and the fullname
 changes, the upgrade fails with `field is immutable` and the only way out is deleting the
 Deployment (`U-07`). The convention that avoids this: selector labels are the *stable* subset —
@@ -768,15 +777,17 @@ honest, and it is not the default.
 **Recover / Prevent.** Three options, and the third is the one to prefer:
 
 1. Use `--validate` (or `--dry-run=server` on an install) whenever the answer matters. ⚠ **version**:
-   `--dry-run=server` landed in Helm 3.13; earlier versions have only the client-side `--dry-run`.
+  `--dry-run=server` landed in Helm 3.13; earlier versions have only the client-side `--dry-run`.
 2. Pass capabilities explicitly in tests: `helm template --api-versions monitoring.coreos.com/v1`
-   makes the golden file deterministic and honest about what it is asserting.
+  makes the golden file deterministic and honest about what it is asserting.
 3. **Prefer an explicit value over a capability check.** `{{- if .Values.serviceMonitor.enabled }}`
-   is boring, visible in `helm get values`, identical in every environment, and cannot disagree
+  is boring, visible in `helm get values`, identical in every environment, and cannot disagree
    with itself. Capability checks are for charts distributed to strangers whose clusters you cannot
    see; inside your own platform you know whether you run the Prometheus Operator. Riverbend
    replaced every `.Capabilities.APIVersions.Has` in `riverbend-common` with a value for exactly
    this reason.
+
+
 
 ### T-11 · `lookup` returns nothing during a dry run, and your password rotates
 
@@ -806,14 +817,14 @@ data:
 
 The logic is right: look for the existing Secret, reuse its value, generate only on first install.
 
-The problem is that **`lookup` returns an empty map whenever there is no live cluster connection
+The problem is that `lookup` **returns an empty map whenever there is no live cluster connection
 to query.** That is the case for:
 
 - `helm template` (no cluster at all)
 - `helm install --dry-run` / `helm upgrade --dry-run` (client-side dry run, ⚠ before 3.13 the only
-  kind)
+kind)
 - **Argo CD's render step**, which is `helm template` — so this pattern *cannot work* under Argo
-  CD's default render-only model at all (doc 11, `G-03`)
+CD's default render-only model at all (doc 11, `G-03`)
 - `helm diff` in its default mode
 
 So in every one of those contexts the `else` branch runs, `randAlphaNum` produces a new password,
@@ -850,23 +861,18 @@ upgrade again until you have moved off the pattern, because the next upgrade doe
 else is mitigation. The correct shapes, in order of preference:
 
 1. **The External Secrets Operator.** The chart creates an `ExternalSecret` custom resource naming
-   a path in Vault or AWS Secrets Manager; a controller materialises the `Secret`. The password
+  a path in Vault or AWS Secrets Manager; a controller materialises the `Secret`. The password
    lives in a secret manager that is designed for it, rotation is a first-class operation, and the
    chart contains no secret material at all. Doc 12, `Y-05`.
 2. **A one-time bootstrap outside the chart** — a `Job` or a human running a script at
-   provisioning time — with the chart merely referencing the Secret by name and failing loudly if
+  provisioning time — with the chart merely referencing the Secret by name and failing loudly if
    it is absent:
-   ```yaml
-   {{- if not (lookup "v1" "Secret" .Release.Namespace "checkout-api-db") }}
-   {{- fail "Secret checkout-api-db does not exist. Run scripts/bootstrap-db-secret.sh first." }}
-   {{- end }}
-   ```
    ⚠️ Note this *also* breaks under `helm template`, but it breaks **loudly** and in the safe
    direction — a failed render, not a rotated credential. That asymmetry is the whole design
    principle here: when a function is unreliable, arrange for its unreliability to cause a refusal
    rather than a silent wrong answer.
-3. **`helm.sh/resource-policy: keep` plus a pre-install-only hook**, so the Secret is created once
-   and never touched by later upgrades. This works and leaves you with an orphan on uninstall.
+3. `helm.sh/resource-policy: keep` **plus a pre-install-only hook**, so the Secret is created once
+  and never touched by later upgrades. This works and leaves you with an orphan on uninstall.
 
 If you are on Argo CD, option 1 is not a preference, it is a requirement — `lookup` never works
 there.
@@ -877,7 +883,7 @@ there.
 though it worked from the directory. Or your packaged chart is 40 MB because it contains `.git`.
 
 **Mechanism.** `helm package` excludes anything matching `.helmignore`, using patterns similar to
-`.gitignore` but **not identical** — no `**` support in older versions, and a leading `/` anchors
+`.gitignore` but **not identical** — no `*`* support in older versions, and a leading `/` anchors
 to the chart root. And `.Files` cannot access anything outside the chart or inside `templates/`.
 
 **Confirm it.** Look inside the package:
@@ -926,15 +932,15 @@ with the delete order being approximately the reverse. Four things follow from t
 the whole point of the scenario:
 
 1. **It is a *kind* order, not a dependency order.** Two Deployments have no relative ordering, and
-   if one depends on the other being up, Helm will not help you.
+  if one depends on the other being up, Helm will not help you.
 2. **It does not wait.** Without `--wait`, Helm applies a Service and immediately applies the
-   Deployment; "ordered" means "submitted in this order", not "ready in this order". Even *with*
+  Deployment; "ordered" means "submitted in this order", not "ready in this order". Even *with*
    `--wait`, the wait happens after everything is applied, not between kinds.
 3. **Anything not in the list — every CustomResource — sorts to the end**, together, in an
-   unspecified relative order. So a chart installing a CRD in `templates/` and a CR of that kind
+  unspecified relative order. So a chart installing a CRD in `templates/` and a CR of that kind
    in the same release is a race that usually works and sometimes does not.
 4. **Hooks are the only real ordering primitive**, because a hook genuinely blocks. If you need
-   "A, then wait, then B", A is a hook. Doc 06.
+  "A, then wait, then B", A is a hook. Doc 06.
 
 **Confirm it.** The order Helm will use is the order in `helm template` output, because Helm sorts
 before printing:
@@ -950,13 +956,15 @@ unacceptable answer for a production install path.
 **Prevent.** In descending order of robustness:
 
 1. **Split into separate releases with an explicit dependency.** Flux's `HelmRelease.spec.dependsOn`
-   or Argo CD sync waves express "CRDs first, then the operator, then the resources" properly.
-2. **Put CRDs in `crds/`**, which Helm applies before everything else in the release, outside the
-   kind sort. This is what `crds/` is *for*, and it is a real ordering guarantee (doc 07).
+  or Argo CD sync waves express "CRDs first, then the operator, then the resources" properly.
+2. **Put CRDs in** `crds/`, which Helm applies before everything else in the release, outside the
+  kind sort. This is what `crds/` is *for*, and it is a real ordering guarantee (doc 07).
 3. **Use a hook for the thing that must be first**, with a negative weight.
 4. **Make the application tolerant.** A pod that crashes and retries until its dependency exists
-   is fine; Kubernetes is built for that. Fighting to order everything perfectly is usually the
+  is fine; Kubernetes is built for that. Fighting to order everything perfectly is usually the
    more expensive path.
+
+
 
 ### T-14 · Scope loss inside `range` and `with`
 
@@ -990,28 +998,29 @@ dependencies of the loop explicit.
 ## What to take away
 
 1. **The templater does not know it is producing YAML.** It concatenates strings; step 8 of the
-   pipeline is where a YAML parser finally looks. Every `T-` failure is downstream of that one
+  pipeline is where a YAML parser finally looks. Every `T-` failure is downstream of that one
    fact.
-2. **`helm template --debug` on a failed render** is the highest-value diagnostic in this doc and
-   the least known. Without it a YAML error tells you nothing.
-3. **`{{- toYaml X | nindent N }}` is the only correct shape.** A bare `toYaml` is a bug with very
-   few exceptions, and pushing the pattern into a library template removes it from every consuming
+2. `helm template --debug` **on a failed render** is the highest-value diagnostic in this doc and
+  the least known. Without it a YAML error tells you nothing.
+3. `{{- toYaml X | nindent N }}` **is the only correct shape.** A bare `toYaml` is a bug with very
+  few exceptions, and pushing the pattern into a library template removes it from every consuming
    chart.
-4. **`include`, never `template`.** One is pipeable, the other is not, and there is no case where
-   the non-pipeable one is better.
+4. `include`**, never** `template`**.** One is pipeable, the other is not, and there is no case where
+  the non-pipeable one is better.
 5. **A template that renders to nothing is a deletion on upgrade.** A typo in an `if` guard
-   silently removes a live object, and `helm diff` in the pull request is what catches it.
-6. **Quote in `values.yaml`, not just in the template.** By render time the coercion has already
-   happened. A schema with explicit types is the real fix.
+  silently removes a live object, and `helm diff` in the pull request is what catches it.
+6. **Quote in** `values.yaml`**, not just in the template.** By render time the coercion has already
+  happened. A schema with explicit types is the real fix.
 7. **Selector labels must be the stable subset.** Never put a version, a chart version, or
-   anything derived from a changeable name into `spec.selector`, because that field is immutable
+  anything derived from a changeable name into `spec.selector`, because that field is immutable
    and the recovery is deleting the workload.
-8. **`lookup` returns empty on any dry run, including Argo CD's render** — so the
-   generate-a-password-once pattern silently rotates credentials. Do not generate secrets in
+8. `lookup` **returns empty on any dry run, including Argo CD's render** — so the
+  generate-a-password-once pattern silently rotates credentials. Do not generate secrets in
    templates; use the External Secrets Operator, or fail loudly, but never produce a plausible
    wrong answer.
-9. **`.Capabilities` lies under `helm template`.** Prefer an explicit value to a capability check
-   inside your own platform, where you already know what the cluster runs.
+9. `.Capabilities` **lies under** `helm template`**.** Prefer an explicit value to a capability check
+  inside your own platform, where you already know what the cluster runs.
 10. **Install order is by kind, does not wait, and puts all custom resources last.** Hooks and
-    separate releases are the only real ordering primitives; `crds/` is the one genuine
+  separate releases are the only real ordering primitives; `crds/` is the one genuine
     "before everything" guarantee.
+

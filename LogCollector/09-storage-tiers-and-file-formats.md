@@ -172,17 +172,17 @@ s3://lantern-logs/
 
 Four partition keys, in this order, and the order is the design:
 
-**1. `dt` (date) and 2. `hr` (hour) — by *ingest* time.** Time is first because every query is
+**1.** `dt` **(date) and 2.** `hr` **(hour) — by *ingest* time.** Time is first because every query is
 time-bounded, so it prunes the most. Ingest time rather than event time because ingest-time
 partitions **close** — nothing will ever be added to `hr=14` after 15:00, which makes the data
 immutable, exports reproducible (doc 14) and compaction safe. Doc 00 made this argument; this is
 where it is cashed in.
 
-**3. `tenant`.** Second because it is the hardest security boundary — a query for one tenant
+**3.** `tenant`**.** Second because it is the hardest security boundary — a query for one tenant
 should be physically incapable of reading another's bytes, and path-level separation makes that
 an access-control rule rather than a filter the engine must be trusted to apply.
 
-**4. `class`.** The doc 06 topic classes. Separates the 45% of volume nobody searches
+**4.** `class`**.** The doc 06 topic classes. Separates the 45% of volume nobody searches
 interactively from the 21% that is searched constantly, so an application-log query never
 considers an access-log file.
 
@@ -215,15 +215,15 @@ service.name, level, ts
 
 This does three things:
 
-- **Min/max pruning on `service.name`.** Each row group records its minimum and maximum
-  `service.name`; a query for `payment-api` skips every row group whose range excludes it. With
-  sorted data, one service occupies contiguous row groups, so the pruning is near-perfect. With
-  unsorted data, every row group contains every service and min/max prunes nothing. **Sorting is
-  what makes statistics useful** — this is the single most under-appreciated fact about columnar
-  storage.
+- **Min/max pruning on** `service.name`**.** Each row group records its minimum and maximum
+`service.name`; a query for `payment-api` skips every row group whose range excludes it. With
+sorted data, one service occupies contiguous row groups, so the pruning is near-perfect. With
+unsorted data, every row group contains every service and min/max prunes nothing. **Sorting is
+what makes statistics useful** — this is the single most under-appreciated fact about columnar
+storage.
 - **Better compression.** Adjacent rows share a service name and level, so run-length encoding
-  works. Sorting improves the compression ratio by roughly 15% over unsorted, for free.
-- **`level` second** gives the doc 01 factor of 6 the same treatment.
+works. Sorting improves the compression ratio by roughly 15% over unsorted, for free.
+- `level` **second** gives the doc 01 factor of 6 the same treatment.
 
 `ts` is last because within one service and level, time ordering helps compression slightly and
 costs nothing.
@@ -258,11 +258,11 @@ warm retention that is 5.1 million objects, which a metadata catalogue handles c
 **Why 128 MB?** Three constraints meeting:
 
 - Below about 64 MB, per-file overhead (footer, dictionaries, statistics) becomes a material
-  fraction and dictionaries are too small to be effective.
+fraction and dictionaries are too small to be effective.
 - Above about 512 MB, a single file cannot be processed in parallel usefully, and a query that
-  needs one row group must still fetch a large footer.
+needs one row group must still fetch a large footer.
 - S3 throughput per object caps around 100 MB/s for a single stream, so a 128 MB file reads in
-  ~1.3 s; larger files need ranged parallel reads to stay fast.
+~1.3 s; larger files need ranged parallel reads to stay fast.
 
 128 MB with 8 row groups of 16 MB each is the standard answer and it is standard for good
 reasons.
@@ -299,12 +299,12 @@ worth it, and doc 20 includes it in the bill.
 layout rather than algorithm. The additional reasons:
 
 - **Column projection.** A query selecting `ts, service, body` reads three columns, not the
-  whole record. For a 40-column schema that is often a 10× I/O reduction before any filtering.
+whole record. For a 40-column schema that is often a 10× I/O reduction before any filtering.
 - **Predicate pushdown into row groups**, using footer statistics — the mechanism the sort order
-  above exists to enable.
+above exists to enable.
 - **Everything reads it.** Spark, Trino, DuckDB, ClickHouse, Athena, pandas. Tier 3 in Parquet
-  means the compliance team can query it with whatever they already have, which matters more than
-  it sounds.
+means the compliance team can query it with whatever they already have, which matters more than
+it sounds.
 
 ### Schema within the file
 
@@ -333,11 +333,11 @@ raw               the original bytes as received, before parsing
 queries filter on gets a column; one that nobody filters on stays in the map. This is measured
 monthly and applied at compaction, so promotion is retroactive for data still in the warm tier.
 
-**The `attributes` map is what makes doc 04's `S-01` survivable.** Unbounded keys go here and
+**The** `attributes` **map is what makes doc 04's** `S-01` **survivable.** Unbounded keys go here and
 cost one column, not fifty thousand. Querying a map value is slower than querying a column —
 roughly 4× — which is exactly the right incentive.
 
-**The `raw` column** is doc 07's insurance — the original bytes, so any future parsing mistake
+**The** `raw` **column** is doc 07's insurance — the original bytes, so any future parsing mistake
 is fixable by reprocessing. It is worth pricing carefully, because the intuition ("raw text is
 just one more column") is badly wrong.
 
@@ -523,10 +523,12 @@ millions of other users' records.**
 You cannot edit a Parquet file. The three options:
 
 1. **Rewrite the affected files.** Correct, and expensive — one user's records may be spread
+
    across thousands of files spanning months.
 2. **Crypto-shredding.** Encrypt per-subject fields with a per-subject key; delete the key.
+
    The bytes remain and are unreadable. Fast, cheap, and legally accepted in most
-   interpretations. Requires designing for it in advance.
+    interpretations. Requires designing for it in advance.
 3. **Do not store it.** Redact at ingest so there is nothing to erase.
 
 **In that order of preference, reversed: prefer 3, then 2, then 1.** Doc 17 makes the full
@@ -653,8 +655,7 @@ it catches the entire class.
 **Mechanism.** Reprocessing wrote new objects without removing the old ones, and both are in the
 catalogue.
 
-**Prevent.** Deterministic object naming — the key is a function of `(partition, input offset
-range, rule version)` — plus the catalogue transaction that inserts new rows and deletes old
+**Prevent.** Deterministic object naming — the key is a function of `(partition, input offset range, rule version)` — plus the catalogue transaction that inserts new rows and deletes old
 ones atomically. Never append to a partition without a transaction.
 
 ### W-08 · Schema evolution breaks reading old files
@@ -717,35 +718,47 @@ rather than an authority.
 ## What to take away
 
 1. **Data under 15 minutes old is queried ten million times more per terabyte than data over a
+
    month old.** That ratio, not cost alone, is why tiers must use different technology rather
-   than one system with a retention setting.
+    than one system with a retention setting.
 2. **Tier 0 — a row-oriented in-memory buffer for the first 15 minutes — is what makes the
+
    platform feel fast**, and it is the tier most often left out of designs. It serves 48% of
-   queries.
+    queries.
 3. **Partition by ingest time so partitions close**, which makes data immutable, exports
+
    reproducible and compaction safe. Keep event-time bounds in the catalogue so event-time
-   queries can still prune.
+    queries can still prune.
 4. **Partition on what every query filters; sort on what most queries filter.** Partitioning
+
    costs per distinct value; sorting does not. `service` as a partition key is 60 million
-   directories a day.
+    directories a day.
 5. **Sorting is what makes column statistics useful.** Unsorted data has every value in every
+
    row group, so min/max prunes nothing — the statistics exist either way and only sorting makes
-   them selective.
+    them selective.
 6. **Write small for freshness, compact to 128 MB for efficiency.** You pay for the data twice,
+
    about $2,800 a month, to avoid 11.5 million objects a day.
 7. **Storing raw alongside parsed triples storage, not 18%.** Scope it: hot tier only, plus all
+
    parse failures, plus a 2% sample — 5.3% overhead for the window in which parsing bugs are
-   actually found.
+    actually found.
 8. **Use a transactional catalogue, never object listing.** It prunes before I/O, makes
+
    compaction and reprocessing atomic, and at 68 million rows it is a single Postgres instance,
-   not a big-data problem.
+    not a big-data problem.
 9. **Heavier compression on cold data is nearly free money** — zstd-19 on 8 PB nets $4,372 a
+
    month for a configuration change, because the data is written once and read almost never.
 10. **Alert on the age of the oldest uncompacted file, not the count.** Age is a health signal;
+
     count is a capacity signal.
 11. **One broad cold query can cost $3,000.** Cost estimation and admission control are not
+
     optional at petabyte scale.
 12. **Design crypto-shredding in at format-definition time.** Retrofitting per-field encryption
+
     to 8 PB so you can honour an erasure request is not something you can do later.
 
 Next: [10-indexing-strategies.md](10-indexing-strategies.md), which is how you find a record in

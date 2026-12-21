@@ -20,7 +20,7 @@ The central idea, which every section returns to:
 > as the connection lasts. Every timeout, keep-alive setting and drain period is a statement about
 > how long that is — and the two ends of every connection must make the same statement.**
 
-This doc owns the **`C-`** scenarios, `C-01` to `C-09`. The AWS-specific version of the same
+This doc owns the `C-` scenarios, `C-01` to `C-09`. The AWS-specific version of the same
 material, with ALB and NLB attributes in full, is
 [`../AWSLoadBalancingAutoscaling/07-connections-timeouts-keepalive-and-draining.md`](../AWSLoadBalancingAutoscaling/07-connections-timeouts-keepalive-and-draining.md);
 ⚠️ that collection's `C-` IDs mean different things, so citations name the collection.
@@ -34,24 +34,26 @@ separate one to the backend. Doc 04 covers what that means for HTTP parsing; her
 that matters is simpler. There are two TCP connections, and each has its own set of timers:
 
 - The **front-end connection**, from the client to the load balancer. The load balancer is the
-  *accepting* side; the client opened it.
+*accepting* side; the client opened it.
 - The **back-end connection**, from the load balancer to the backend. Here the load balancer is the
-  *opening* side and the backend accepted it.
+*opening* side and the backend accepted it.
 
 Three kinds of timer appear on each side, and it pays to keep them separate in your head:
 
 1. A **connect timeout** — how long to wait for the TCP (and TLS) handshake to finish before giving
+
    up on this backend and trying another. It should be short, because a healthy backend in the same
-   data centre answers a SYN in well under a millisecond. HAProxy calls it `timeout connect`.
+    data centre answers a SYN in well under a millisecond. HAProxy calls it `timeout connect`.
 2. A **response or inactivity timeout** — how long to wait, with a request outstanding, for the
-   other side to send bytes. This is the timer that turns a slow backend into a `504 Gateway
-   Timeout`. HAProxy calls it `timeout server` (back end) and `timeout client` (front end); on an
-   AWS ALB the single **idle timeout** (60 seconds by default) plays this role on both sides.
+
+   other side to send bytes. This is the timer that turns a slow backend into a `504 Gateway  Timeout`. HAProxy calls it `timeout server` (back end) and `timeout client` (front end); on an
+    AWS ALB the single **idle timeout** (60 seconds by default) plays this role on both sides.
 3. A **keep-alive idle timeout** — how long a connection with *no* request outstanding is kept open
+
    in case another request comes along. This is what makes connection reuse possible, and it is the
-   timer behind the most common mystery `502` (`C-01`). In HAProxy the client-side version is
-   `timeout http-keep-alive`; on the backend it is whatever your web server calls it (Node.js:
-   `server.keepAliveTimeout`; nginx: `keepalive_timeout`).
+    timer behind the most common mystery `502` (`C-01`). In HAProxy the client-side version is
+    `timeout http-keep-alive`; on the backend it is whatever your web server calls it (Node.js:
+    `server.keepAliveTimeout`; nginx: `keepalive_timeout`).
 
 The rest of this doc is, in a sense, about getting those six timers (three per side) to agree with
 each other and with the timers deeper in the system.
@@ -65,9 +67,9 @@ has its own idea of how long it is prepared to wait:
 
 - the **Larkspur SDK** running in a customer's integration, which waits for the HTTP response;
 - the **load balancer** (HAProxy in the data centres, `lk-api-alb` on AWS), which waits for the
-  backend;
-- **`docs-api`**, whose request handler has a deadline;
-- **`docs-db`**, the PostgreSQL cluster behind `docs-api` (introduced here), which runs the query.
+backend;
+- `docs-api`, whose request handler has a deadline;
+- `docs-db`, the PostgreSQL cluster behind `docs-api` (introduced here), which runs the query.
 
 ### The naive chain, and what goes wrong with it
 
@@ -162,16 +164,16 @@ SDK 30 s vs HAProxy 25 s:       5 s spare — the SDK sees HAProxy's error, not 
 Two details are easy to get wrong:
 
 - ⚠️ **An AWS ALB's idle timeout is not a request deadline.** It is reset by every byte, so a
-  response that trickles one byte every 50 seconds never hits it, and it is one value for the whole
-  load balancer rather than per route. Treat it as a backstop for connections, and put real
-  deadlines in the application. That is why the diagram shows `lk-api-alb` in Rule 2 but not in
-  Rule 1.
+response that trickles one byte every 50 seconds never hits it, and it is one value for the whole
+load balancer rather than per route. Treat it as a backstop for connections, and put real
+deadlines in the application. That is why the diagram shows `lk-api-alb` in Rule 2 but not in
+Rule 1.
 - ⚠️ **Some requests do not fit any reasonable chain.** The slowest `render-svc` exports — a
-  400-page scanned contract rendered to PDF — take up to **45 seconds** (introduced here), longer
-  than the SDK's 30-second timeout. You cannot fix that by raising every timer to 60 seconds; that
-  just makes every slow failure take a minute. The fix is to change the shape of the request: the
-  export endpoint returns `202 Accepted` with a job ID, and the client polls. That one change also
-  removes the hardest case from draining, below.
+400-page scanned contract rendered to PDF — take up to **45 seconds** (introduced here), longer
+than the SDK's 30-second timeout. You cannot fix that by raising every timer to 60 seconds; that
+just makes every slow failure take a minute. The fix is to change the shape of the request: the
+export endpoint returns `202 Accepted` with a job ID, and the client polls. That one change also
+removes the hardest case from draining, below.
 
 ---
 
@@ -272,13 +274,16 @@ used about once every five seconds. But three things about the shape are certain
 signature you look for:
 
 1. **It is worst at low traffic.** At peak, each pooled connection carries many requests per second,
+
    `e^(−r·T)` vanishes, and almost no connection ever sits idle for 5 seconds. At night, the load
-   balancer spreads a tenth of the traffic across a pool that grew during the day, connections idle
-   for seconds at a time, and the backend closes them constantly. **An error rate that rises when
-   traffic falls is almost always a timer problem, not a capacity problem.**
+    balancer spreads a tenth of the traffic across a pool that grew during the day, connections idle
+    for seconds at a time, and the backend closes them constantly. **An error rate that rises when
+    traffic falls is almost always a timer problem, not a capacity problem.**
 2. **It never reproduces in a load test,** because load tests run hot, which is the regime where the
+
    rate is zero.
 3. **The backend never logs it,** because from the backend's point of view nothing happened: it
+
    closed an idle connection, then received bytes on a closed socket and answered with a reset.
 
 ### The fix is one line, and the rule that generalises it
@@ -300,15 +305,15 @@ backend, the backend to its database pool — because each has its own pair of t
 
 Two things soften the problem in some setups, and you should not rely on either:
 
-- **HAProxy's default `http-reuse safe`** mode sends the first request of each client connection on
-  a connection HAProxy knows is fresh, and only reuses idle connections for later requests, so that
-  if the race does hit, the client (a browser) can safely retry. It reduces the exposure; it does not
-  remove the race. HAProxy also purges idle server connections gradually on its own schedule
-  (`pool-purge-delay`), which often makes it the side that closes first — again, often, not always.
+- **HAProxy's default** `http-reuse safe` mode sends the first request of each client connection on
+a connection HAProxy knows is fresh, and only reuses idle connections for later requests, so that
+if the race does hit, the client (a browser) can safely retry. It reduces the exposure; it does not
+remove the race. HAProxy also purges idle server connections gradually on its own schedule
+(`pool-purge-delay`), which often makes it the side that closes first — again, often, not always.
 - **Many HTTP clients retry silently** when a reused connection fails before any response byte
-  arrives, for idempotent requests. Browsers do. An ALB does not retry a request that failed at a
-  target, which is why the race surfaces as `502`s on AWS (`A-01` in
-  [doc 14](14-aws-application-load-balancer.md)).
+arrives, for idempotent requests. Browsers do. An ALB does not retry a request that failed at a
+target, which is why the race surfaces as `502`s on AWS (`A-01` in
+[doc 14](14-aws-application-load-balancer.md)).
 
 Larkspur had never seen this in its data centres, and the reason is instructive: its HAProxy nodes
 used `option httpclose` to the backends — one connection per request — so there was no reuse and
@@ -393,19 +398,22 @@ backend search-svc
 Pooling is not free, and three costs are worth stating before you turn it on:
 
 1. **It creates the keep-alive race** (`C-01`). Turning on pooling without checking the backend's
+
    keep-alive timeout swaps a port problem for a `502` problem.
 2. **It multiplies idle connections.** Every load-balancer node keeps a pool to every backend: 12
+
    HAProxy nodes × 120 `docs-api` pods is 1,440 pools per data centre. With a sidecar mesh, where
-   *every* pod pools to *every* other pod, the count grows with the product of the two fleet sizes
-   (doc 12).
+    *every* pod pools to *every* other pod, the count grows with the product of the two fleet sizes
+    (doc 12).
 3. ⚠️ **Pooling through a layer-4 VIP turns your proxy into a long-lived-connection client.** If
+
    HAProxy pools connections to `search-svc`'s virtual IP rather than to individual pods, the VIP
-   balances each pooled connection once, at open, and then that connection carries thousands of
-   requests to the same pod for its whole life. When `search-svc` scales out, the new pods get
-   nothing until pooled connections are retired. Address pods directly (service discovery), or cap
-   connection age or reuse (`max-reuse` above) so connections are re-placed regularly. This is the
-   same problem as the next-but-one section, at a smaller scale, and `M-03` in
-   [doc 12](12-client-side-and-service-mesh-load-balancing.md) is its Kubernetes form.
+    balances each pooled connection once, at open, and then that connection carries thousands of
+    requests to the same pod for its whole life. When `search-svc` scales out, the new pods get
+    nothing until pooled connections are retired. Address pods directly (service discovery), or cap
+    connection age or reuse (`max-reuse` above) so connections are re-placed regularly. This is the
+    same problem as the next-but-one section, at a smaller scale, and `M-03` in
+    [doc 12](12-client-side-and-service-mesh-load-balancing.md) is its Kubernetes form.
 
 ---
 
@@ -462,13 +470,16 @@ Draining only works if the backend co-operates, and the order of operations matt
 single setting. A backend that is being removed must:
 
 1. **Stop receiving new work from the load balancer** — be deregistered, or fail its readiness check
+
    — *and wait until that has actually taken effect everywhere.*
 2. **Keep serving while it waits.** Requests that were already routed to it, or that arrive from a
+
    load-balancer node that has not yet heard the news, must still succeed.
 3. **Stop accepting new connections and finish requests in progress**, up to its own deadline.
 4. **Close idle keep-alive connections politely** — `Connection: close` on the next response for
+
    HTTP/1.1, a `GOAWAY` frame for HTTP/2 — so that clients and the load balancer open new
-   connections elsewhere instead of racing a closed socket.
+    connections elsewhere instead of racing a closed socket.
 5. **Exit.**
 
 The step everyone gets wrong is the first one: *wait until it has taken effect.* Deregistration is
@@ -668,19 +679,19 @@ the fix in the next section, which puts a hard upper bound on the tail.
 ### Two things that do rebalance faster
 
 - **Least-connections for long-lived connections.** If the balancer sends each new connection to the
-  instance with the fewest, all 29.2 new connections per second go to the 6 new instances — 4.86 per
-  second each — until they catch up. Old instances drop from 15,556 to 12,727 when
-  `15,556 · e^(−t/4h) = 12,727`, i.e. `t = 4 h × ln(1.222) ≈ 0.8 h`, and the new ones fill to meet
-  them in the same time. About 48 minutes instead of about 6 hours. [Doc 05](05-balancing-algorithms.md)'s `B-02` warns that
-  least-connections *herds* onto a new backend; for long-lived connections that herding is precisely
-  what you want, as long as the new-connection rate (4.86 per second here) is something a fresh
-  instance can absorb. ⚠️ An NLB does not offer least-connections — it hashes flows (doc 15) — so on
-  AWS this option needs a proxy tier or the fix below.
+instance with the fewest, all 29.2 new connections per second go to the 6 new instances — 4.86 per
+second each — until they catch up. Old instances drop from 15,556 to 12,727 when
+`15,556 · e^(−t/4h) = 12,727`, i.e. `t = 4 h × ln(1.222) ≈ 0.8 h`, and the new ones fill to meet
+them in the same time. About 48 minutes instead of about 6 hours. [Doc 05](05-balancing-algorithms.md)'s `B-02` warns that
+least-connections *herds* onto a new backend; for long-lived connections that herding is precisely
+what you want, as long as the new-connection rate (4.86 per second here) is something a fresh
+instance can absorb. ⚠️ An ++NLB does not offer least-connections++ — it hashes flows (doc 15) — so on
+AWS this option needs a proxy tier or the fix below.
 - **Shedding the excess on purpose.** The old instances can close a controlled number of their own
-  connections with a "reconnect now" message, at a rate the rest of the system can absorb. At
-  2 connections per second per old instance, `use1-az1`'s nine old instances shed their 3,903 excess
-  each in `3,903 ÷ 2 ≈ 33 minutes`, adding `9 × 2 = 18` reconnects per second to `auth-svc` — under
-  half a percent of its normal 4,000 per second.
+connections with a "reconnect now" message, at a rate the rest of the system can absorb. At
+2 connections per second per old instance, `use1-az1`'s nine old instances shed their 3,903 excess
+each in `3,903 ÷ 2 ≈ 33 minutes`, adding `9 × 2 = 18` reconnects per second to `auth-svc` — under
+half a percent of its normal 4,000 per second.
 
 ---
 
@@ -720,17 +731,17 @@ Expiry window          7.2 h − 4.8 h = 2.4 h          = 8,640 s
 
 How a connection ends gracefully depends on the protocol:
 
-- **HTTP/2 and gRPC** have a built-in mechanism: the server sends a **`GOAWAY`** frame naming the
-  last stream it will process. The client finishes streams already in flight on that connection,
-  opens a new connection for new streams, and nothing fails. gRPC servers expose this as a maximum
-  connection age plus a grace period for in-flight streams (`MAX_CONNECTION_AGE` and
-  `MAX_CONNECTION_AGE_GRACE`; some implementations add a small jitter of their own — check yours).
-  Envoy has `max_connection_duration`; an AWS ALB has its *HTTP client keep-alive duration*
-  (doc 14).
+- **HTTP/2 and gRPC** have a built-in mechanism: the server sends a `GOAWAY` frame naming the
+last stream it will process. The client finishes streams already in flight on that connection,
+opens a new connection for new streams, and nothing fails. gRPC servers expose this as a maximum
+connection age plus a grace period for in-flight streams (`MAX_CONNECTION_AGE` and
+`MAX_CONNECTION_AGE_GRACE`; some implementations add a small jitter of their own — check yours).
+Envoy has `max_connection_duration`; an AWS ALB has its *HTTP client keep-alive duration*
+(doc 14).
 - **HTTP/1.1** ends a connection gracefully by sending `Connection: close` on a response.
 - **A custom protocol**, like Sync's, needs an application message that means "finish what you are
-  doing and reconnect", and a client that honours it with jitter. Larkspur added one; without it,
-  the only way to end a Sync connection is to close the socket, which the agent sees as a failure.
+doing and reconnect", and a client that honours it with jitter. Larkspur added one; without it,
+the only way to end a Sync connection is to close the socket, which the agent sees as a failure.
 
 When **not** to bother: if your connections already end within a minute or two, as Larkspur's API
 connections do, natural churn rebalances the fleet faster than any maximum age you would choose.
@@ -802,11 +813,11 @@ losing all of them. The agent cannot tell the two apart from its side, so the ex
 to come from somewhere else:
 
 - **From the server.** When `sync-gw` closes connections on purpose, its close message carries a
-  "reconnect after a random delay up to *N* seconds" hint, and it knows *N* because it knows how many
-  connections it is closing.
+"reconnect after a random delay up to *N* seconds" hint, and it knows *N* because it knows how many
+connections it is closing.
 - **From failures, via exponential backoff with full jitter.** When a reconnect attempt fails —
-  `auth-svc` rejected it, or it timed out — the agent waits longer before the next attempt, doubling
-  the window each time, and picks a uniformly random point inside the window:
+`auth-svc` rejected it, or it timed out — the agent waits longer before the next attempt, doubling
+the window each time, and picks a uniformly random point inside the window:
 
 ```
 delay(attempt) = random_uniform(0, min(cap, base × 2^attempt))
@@ -821,13 +832,13 @@ delay. It matters because it keeps rejected clients spread out: with a fixed dou
 little jitter, everyone who failed together retries together, one doubling later, in a smaller but
 still synchronised wave.
 
-- **From `auth-svc` itself.** Rejecting excess load quickly, with a status the agent understands as
-  "back off", is far better than accepting everything and timing out. A rejected agent waits; a
-  timed-out agent retries.
-- **By taking `auth-svc` off the reconnect path.** If `sync-gw` issues each agent a short-lived
-  signed session token that it can verify locally, a reconnect within the token's lifetime needs no
-  call to `auth-svc` at all. The storm still costs TLS handshakes ([doc 09](09-tls-termination-and-security-at-the-load-balancer.md)'s `T-02`), but it no longer
-  lands on a shared dependency.
+- **From** `auth-svc` **itself.** Rejecting excess load quickly, with a status the agent understands as
+"back off", is far better than accepting everything and timing out. A rejected agent waits; a
+timed-out agent retries.
+- **By taking** `auth-svc` **off the reconnect path.** If `sync-gw` issues each agent a short-lived
+signed session token that it can verify locally, a reconnect within the token's lifetime needs no
+call to `auth-svc` at all. The storm still costs TLS handshakes ([doc 09](09-tls-termination-and-security-at-the-load-balancer.md)'s `T-02`), but it no longer
+lands on a shared dependency.
 
 ---
 
@@ -867,12 +878,15 @@ trigger is gone is called **metastable**, and retry amplification is its most co
 Three rules contain it:
 
 1. **Retry at one layer.** Pick the layer that knows whether the request is safe to repeat — usually
+
    the one closest to the caller's intent, or the load balancer for connection-level failures only —
-   and set the others to zero retries.
+    and set the others to zero retries.
 2. **Retry only what is safe to repeat.** A retried `POST` that created a document creates two;
+
    [doc 04](04-layer-7-load-balancing-proxies-and-http.md)'s `P-06` is that failure. Connection failures before any byte was sent are safe to retry
-   anywhere; timeouts after the request was sent are not, unless the operation is idempotent.
+    anywhere; timeouts after the request was sent are not, unless the operation is idempotent.
 3. **Give retries a budget.** A retry budget caps retries as a fraction of normal requests over a
+
    short window, so that when everything is failing, retries stop instead of multiplying:
 
 ```
@@ -908,16 +922,16 @@ Every stateful device between a Sync agent and `sync-gw` keeps an entry for the 
 forgets it after some period with no packets:
 
 - the customer's **NAT gateway or firewall**, which maps the laptop's private address to a public
-  one — corporate firewalls often keep idle TCP entries for an hour, but some NAT devices and mobile
-  carriers forget them after a few minutes;
-- **`lk-sync-nlb`**, whose idle timeout is **350 seconds** (on TCP listeners it has been
-  configurable from 60 to 6,000 seconds ⚠ since September 2024, but `lk-sync-nlb` uses a TLS
-  listener, which stays at 350 s — [doc 15](15-aws-network-load-balancer.md)'s `N-03`); after that, a packet on the flow gets a
-  TCP reset;
+one — corporate firewalls often keep idle TCP entries for an hour, but some NAT devices and mobile
+carriers forget them after a few minutes;
+- `lk-sync-nlb`, whose idle timeout is **350 seconds** (on TCP listeners it has been
+configurable from 60 to 6,000 seconds ⚠ since September 2024, but `lk-sync-nlb` uses a TLS
+listener, which stays at 350 s — [doc 15](15-aws-network-load-balancer.md)'s `N-03`); after that, a packet on the flow gets a
+TCP reset;
 - in the data centres, the **layer-4 nodes**, which expire idle entries from their connection tables
-  (doc 03);
-- **`sync-gw`** itself, which treats an agent as gone after 90 seconds without a heartbeat
-  (introduced here).
+(doc 03);
+- `sync-gw` itself, which treats an agent as gone after 90 seconds without a heartbeat
+(introduced here).
 
 When any of these forgets a connection, neither end is told. The agent believes it is connected; a
 push notification from `sync-gw` either goes nowhere or is answered with a reset; the agent finds
@@ -1193,37 +1207,48 @@ Cost: heartbeats are traffic — 14,000 per second for Sync at 30 s, double that
 ## What to take away
 
 1. **A proxy is two connections, and every timer exists on both.** Connect, response and keep-alive
+
    idle timeouts must be set on the front-end and back-end sides separately, and the two sides must
-   agree.
+    agree.
 2. **Request deadlines shrink as you go deeper; idle timeouts grow.** Every inner layer gives up
+
    before the layer outside it, with margin to act. On every hop, the side that accepted the
-   connection keeps it idle longer than the side that opened it.
-3. **A `502` rate that rises when traffic falls is a keep-alive race.** The backend closes a pooled
+    connection keeps it idle longer than the side that opened it.
+3. **A** `502` **rate that rises when traffic falls is a keep-alive race.** The backend closes a pooled
+
    connection first; the fix is a backend keep-alive timeout longer than the load balancer's idle
-   timeout — 65 seconds behind a 60-second ALB.
+    timeout — 65 seconds behind a 60-second ALB.
 4. **Pool back-end connections, and know what pooling costs.** It removes 99.9% of back-end
+
    connection setup and the port exhaustion that comes with one connection per request, but it
-   creates the keep-alive race and, through a layer-4 VIP, long-lived imbalance.
+    creates the keep-alive race and, through a layer-4 VIP, long-lived imbalance.
 5. **The drain time is set by the longest request you will not cut off,** and requests in flight
+
    are biased toward the long ones. If one kind of request forces a drain far longer than the rest,
-   take that request off the synchronous path.
+    take that request off the synchronous path.
 6. **Shutdown order is deregister, wait, stop accepting, finish, close idle connections, exit.** In
+
    Kubernetes the wait is a preStop sleep, and it must fit inside the termination grace period
-   together with the drain.
+    together with the drain.
 7. **Long-lived connections never rebalance on their own in useful time.** After `sync-gw` scaled
+
    from 27 to 33 instances, the old instances needed about six hours to come within 5% of the
-   target, and zone skew kept the oldest at 19,800 two hours in. Scale before you need it.
+    target, and zone skew kept the oldest at 19,800 two hours in. Scale before you need it.
 8. **Make connections end: maximum connection age with jitter.** Six hours ± 20% bounds Sync's
+
    rebalancing at 7.2 hours for about 19 extra reconnects per second; the jitter stops connections
-   opened together from expiring together.
+    opened together from expiring together.
 9. **Jitter is a capacity decision.** Losing one `sync-gw` instance is 6,364 reconnects per second
+
    without jitter and 424 with 30 seconds of it; losing all of them needs about 7 minutes of spread,
-   plus exponential backoff with full jitter on failure.
+    plus exponential backoff with full jitter on failure.
 10. **Retries multiply across layers.** Three layers of three attempts is 27 attempts per action;
+
     retry at one layer, only for idempotent work, under a budget.
 11. **Heartbeats must beat the shortest idle timeout on the path,** including the ones on customers'
+
     networks you do not control; the operating system's default TCP keep-alive is far too slow to
-    help.
+      help.
 
 Next: [09-tls-termination-and-security-at-the-load-balancer.md](09-tls-termination-and-security-at-the-load-balancer.md),
 which looks at the most expensive thing that happens when a connection opens — the TLS handshake —

@@ -7,11 +7,14 @@ is painful to change in year two.
 The decisions in this document are, in order of how expensive they are to get wrong:
 
 1. **The partition key**, which fixes what you can order and what will skew. Changing it later
+
    means re-keying every historical record and rebuilding every stateful consumer.
 2. **The retention**, which fixes how far back you can replay. Too short and your rebuild
+
    capability is theatre.
 3. **The topic boundaries**, which fix who can be deployed independently of whom.
 4. **The partition count**, which is annoying to increase and the only one of the four that is
+
    merely annoying.
 
 ---
@@ -76,20 +79,20 @@ The taxonomy, which follows the seven streams from document 01:
 
 Two things about this table are decisions rather than descriptions.
 
-**There is no topic called `fraud.features` or `merchant.daily`.** Topics are named after *what
+**There is no topic called** `fraud.features` **or** `merchant.daily`**.** Topics are named after *what
 happened in the world*, not after who consumes it. The moment you create a topic shaped for one
 consumer, that consumer's requirements are baked into the log, and the second consumer who needs
 the same events with a slightly different shape either gets a second topic (now you have two
 copies of the truth) or forces a change on the first consumer (now they are coupled). Keep
 consumer-shaped data in the consumer's store.
 
-**`risk.decisions` is separate from `auth.events` even though they are one-to-one.** This is the
-interesting one, because joining them would halve the record count. They are separate for two
-reasons: the fraud team deploys schema changes to their decision record several times a month
-while the authorization record changes twice a year, and the two have different retention
-mandates — decisions are model-governance evidence for seven years while rule hits are
-operational data for 25 months. **Topic boundaries should follow ownership and lifecycle, not
-cardinality.**
+`risk.decisions` **is separate from** `auth.events` **even though they are one-to-one.** T his is the  
+interesting one, because joining them would halve the record count. They are separate for two  
+reasons: the fraud team deploys schema changes to their decision record several times a month  
+while the authorization record changes twice a year, and the two have different retention  
+mandates — decisions are model-governance evidence for seven years while rule hits are  
+operational data for 25 months. **Topic boundaries should follow ownership and lifecycle, not**  
+**cardinality.**
 
 The `.v1` suffix is not decoration. When an incompatible schema change is genuinely required —
 a field's meaning changes rather than its presence — the move is to create `auth.events.v2`, run
@@ -109,17 +112,20 @@ delivered to one consumer, in order.
 So the key simultaneously decides three things, and they conflict:
 
 1. **What you can process in order.** You can only maintain correct sequential state for things
+
    that share a key.
 2. **What state a consumer must hold.** A consumer owning a partition holds state for every key
+
    on it.
 3. **How evenly load distributes.** A popular key is a hot partition, and one hot partition caps
+
    the whole job.
 
 ### Working the candidates for `auth.events`
 
 Three plausible keys. Take them in turn.
 
-**Key by `card_token`.** Tempting, because fraud is about cards — velocity counters are
+**Key by** `card_token`**.** Tempting, because fraud is about cards — velocity counters are
 per-card. Ordering per card is exactly what the fraud consumer wants.
 
 What breaks: an account with an authorized user has two cards, and those cards share one credit
@@ -129,7 +135,7 @@ consumers, with no ordering between them. A customer spending simultaneously on 
 produces two available-credit updates with no defined order. You have made the money path
 racy to make the fraud path convenient.
 
-**Key by `merchant_id`.** Appealing for merchant reporting — all of a merchant's transactions in
+**Key by** `merchant_id`**.** Appealing for merchant reporting — all of a merchant's transactions in
 one place, aggregation is trivial.
 
 What breaks: skew, catastrophically. Recall the midnight subscription burst from document 01 —
@@ -147,22 +153,22 @@ parallelise within a partition.** The only fixes are ugly: salting the key (whic
 ordering you chose it for) or special-casing large merchants (which means maintaining a list of
 large merchants).
 
-**Key by `account_id`.** What Monarch uses.
+**Key by** `account_id`**.** What Monarch uses.
 
 - The ledger gets what it requires: strict ordering of all postings against one account, because
-  balance arithmetic is sequential and order-dependent.
+balance arithmetic is sequential and order-dependent.
 - Fraud gets *almost* what it wants: all of an account's cards are on one partition, so a
-  per-card counter is still computable — the consumer simply holds per-card state for the cards
-  of the accounts on its partition. Slightly more state, no loss of correctness.
+per-card counter is still computable — the consumer simply holds per-card state for the cards
+of the accounts on its partition. Slightly more state, no loss of correctness.
 - Skew is naturally bounded, because the busiest consumer account in a 62-million-account
-  portfolio is still an individual human being. Measured in Monarch's data, the hottest
-  `account_id` is **0.0009% of daily volume** — about 890 transactions a day for a small business
-  on a consumer product. At 240 partitions, average load is 414,000 events per partition per day;
-  the hottest key contributes 890. That is noise.
+portfolio is still an individual human being. Measured in Monarch's data, the hottest
+`account_id` is **0.0009% of daily volume** — about 890 transactions a day for a small business
+on a consumer product. At 240 partitions, average load is 414,000 events per partition per day;
+the hottest key contributes 890. That is noise.
 - Merchant reporting loses ordering, which it does not need: merchant aggregation is a daily sum
-  over a window, computed in the warehouse. **Aggregation does not need ordering; sequential state
-  mutation does.** Working out which of your consumers is which is what makes this decision
-  correct, and it is the step most people skip.
+over a window, computed in the warehouse. **Aggregation does not need ordering; sequential state
+mutation does.** Working out which of your consumers is which is what makes this decision
+correct, and it is the step most people skip.
 
 **The rule this generalises to:** key by the entity whose *state* must be mutated in sequence,
 not the entity you will *group by* in reports. Grouping is a read-time operation and can be done
@@ -201,7 +207,7 @@ million cards.** If throughput were the constraint, the answer would be 1.
 Partitions are sized by **consumer parallelism**, because a partition is the unit of work
 assignment — you cannot have more working consumers than partitions.
 
-**For `auth.events`:** the fraud feature job performs about 14 counter updates per event against
+**For** `auth.events`**:** the fraud feature job performs about 14 counter updates per event against
 RocksDB-backed state. Measured throughput per Flink subtask: 820 events/second.
 
 ```
@@ -216,7 +222,7 @@ partitions, allowing even assignment at 80 and at intermediate counts = 240
 uneven assignment means one subtask gets an extra partition and becomes the bottleneck for the
 whole job**, so this divisibility property is worth more than it looks.
 
-**For `app.clickstream`:** sessionization holds a session window per key and measures at 570
+**For** `app.clickstream`**:** sessionization holds a session window per key and measures at 570
 events/second per subtask.
 
 ```
@@ -229,8 +235,8 @@ not free:
 
 - Each partition is files and open file handles on three brokers.
 - The controller tracks metadata for every partition; leader elections after a broker failure are
-  per-partition, so a 50,000-partition cluster takes minutes to recover where a 5,000-partition
-  cluster takes seconds.
+per-partition, so a 50,000-partition cluster takes minutes to recover where a 5,000-partition
+cluster takes seconds.
 - Every consumer rebalance reassigns every partition, and rebalance time grows with count.
 - Producer memory grows with partition count, because the producer buffers per partition.
 
@@ -328,14 +334,14 @@ and it is silent.
 
 **True: a consumer reading one partition sees a total order of that partition.**
 
-**True: `auth.events` and `ledger.postings` for the same account are each internally ordered.**
+**True:** `auth.events` **and** `ledger.postings` **for the same account are each internally ordered.**
 
 **Not true, and this is the one that matters: there is no ordering between those two topics.** A
 consumer reading both will see an authorization and its ledger posting in arbitrary relative
 order. If your aggregation assumes "the auth always arrives before its posting," it is wrong
 roughly whenever the two topics' consumers have different lag — which is most of the time.
 
-The fix is not to force cross-topic ordering, which Kafka does not offer. It is to make the
+**[IMP]** The fix is not to force cross-topic ordering, which Kafka does not offer. It is to make the  
 consumer not need it: carry a shared `transaction_id` on both records and have the consumer join
 on it with a buffer that tolerates either arrival order, or compute from one topic only. The
 discipline is **design consumers that are correct under any interleaving of topics**, because that
@@ -377,26 +383,36 @@ that catches the 04:00 Sunday failure.
 ## What to take away
 
 1. **The log is the only system of record; every store is a rebuildable materialisation of it.**
+
    That single property answers most follow-up questions about bugs, new consumers, and
-   disagreements between stores.
+    disagreements between stores.
 2. **Name topics after what happened in the world, never after a consumer.** A consumer-shaped
+
    topic bakes one team's requirements into the shared log.
 3. **Split topics by ownership and lifecycle, not by cardinality** — `risk.decisions` is separate
+
    from `auth.events` because it changes monthly and is retained for seven years.
-4. **Key `auth.events` by `account_id`.** By card breaks ledger ordering across two cards on one
+4. **Key** `auth.events` **by** `account_id`**.** By card breaks ledger ordering across two cards on one
+
    account; by merchant produces 96× skew at the midnight subscription burst.
 5. **Key by the entity whose state is mutated in sequence, not the entity you will group by.**
+
    Grouping is a read-time operation; ordering is a write-time guarantee only the key can give.
 6. **Partitions are sized by consumer parallelism, not throughput.** One partition would carry all
+
    99 million daily authorizations; 240 exists because the fraud job needs 80 subtasks at 10×
-   growth and 240 divides evenly by almost everything.
+    growth and 240 divides evenly by almost everything.
 7. **Retention must exceed the realistic time-to-notice for a bug** — days on the brokers for
+
    operational replay, tiered storage to extend it cheaply, and the lake for anything longer.
-   23.2 TB of broker storage, provisioned at 31.3 TB.
+    23.2 TB of broker storage, provisioned at 31.3 TB.
 8. **Compact state topics, delete event topics**, and remember the tombstone for CDC deletes or
+
    accounts leak into consumer state forever.
 9. **There is no ordering between topics.** Design every consumer to be correct under any
+
    interleaving, because that is the only guarantee available.
 10. **Measure lag in seconds of event time, alert on maximum partition lag rather than the group
+
     average, and alert separately on a consumer that has stopped committing at all** — otherwise a
-    dead consumer during a quiet hour looks perfectly healthy.
+      dead consumer during a quiet hour looks perfectly healthy.

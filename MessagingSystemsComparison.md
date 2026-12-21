@@ -27,11 +27,14 @@ per-message retries, or surviving a flaky network link in a warehouse.
 So the method here is the one used in the other long documents in this repository:
 
 1. **Build the mental models first** (Parts 2–6). You cannot reason about a trade-off until you
+
    can see the mechanism that creates it.
 2. **Compare along one axis at a time** (Parts 7–19): message lifecycle, durability, ordering,
+
    failure handling, scaling, performance, availability, operations, disaster recovery, security,
-   ecosystem, cost, licensing.
+       ecosystem, cost, licensing.
 3. **Decide** (Parts 20–23), using a decision procedure you can reuse, and show where it lands for
+
    a real-looking company.
 
 Every comparison uses **one running system** — Riverbend, an online marketplace with five
@@ -88,23 +91,23 @@ There is a recognisable progression in how engineers approach this decision, and
 naming because it tells you what to aim for.
 
 - **An early-career engineer asks: which one is fastest?** They open benchmark charts and pick
-  the system with the highest bar. This fails because almost no workload is limited by the
-  broker's maximum throughput. Riverbend's image-thumbnail jobs arrive at 18 per second on
-  average. Every system in this document can handle 18 messages per second on a laptop.
+the system with the highest bar. This fails because almost no workload is limited by the
+broker's maximum throughput. Riverbend's image-thumbnail jobs arrive at 18 per second on
+average. Every system in this document can handle 18 messages per second on a laptop.
 - **A senior engineer asks: which one fits this use case?** They notice that a job queue and an
-  event stream are different shapes, and they match the shape. This is much better, and it is
-  where most good decisions are made.
+event stream are different shapes, and they match the shape. This is much better, and it is
+where most good decisions are made.
 - **A staff engineer asks: how does each one fail, and who carries that failure?** They want to
-  know what happens to an acknowledged message when a machine loses power, what happens to the
-  queue when one message crashes every consumer that touches it, and who gets paged at 03:00
-  when the disk fills.
+know what happens to an acknowledged message when a machine loses power, what happens to the
+queue when one message crashes every consumer that touches it, and who gets paged at 03:00
+when the disk fills.
 - **A principal engineer asks: how many of these should the company run, and how reversible is
-  each choice?** Every messaging system you add is a separate on-call skill set, a separate set of
-  dashboards, a separate upgrade calendar, and a separate security review. The fourth system is
-  rarely justified by a single workload. At the same time, forcing every workload onto one system
-  produces its own failures — a job queue built on a log, or a replayable event history built on a
-  queue. The principal job is to keep the number of systems small while still matching each
-  important workload to a system whose natural shape fits it.
+each choice?** Every messaging system you add is a separate on-call skill set, a separate set of
+dashboards, a separate upgrade calendar, and a separate security review. The fourth system is
+rarely justified by a single workload. At the same time, forcing every workload onto one system
+produces its own failures — a job queue built on a log, or a replayable event history built on a
+queue. The principal job is to keep the number of systems small while still matching each
+important workload to a system whose natural shape fits it.
 
 When you choose a messaging system, you are making five decisions at once, and it helps to
 separate them because the four systems differ on each one independently:
@@ -119,21 +122,26 @@ flowchart TD
 ```
 
 1. **The data model** decides what the system can do natively and what you will have to build.
+
    A log keeps messages after they are read, so a new consumer can read last week's data. A
-   queue deletes a message once it has been processed, so it cannot. Part 2 derives every
-   downstream property from this one difference.
+       queue deletes a message once it has been processed, so it cannot. Part 2 derives every
+       downstream property from this one difference.
 2. **The failure model** decides what goes wrong silently. Each system has defaults that are
+
    weaker than most teams assume, and they are different defaults in each system (Part 8).
 3. **The operating model** decides your headcount. SQS has no servers for you to run. Kafka has
+
    brokers, controllers, disks, a JVM, and a rebalancing tool, and each one needs someone who
-   understands it.
+       understands it.
 4. **The cost curve** decides when the choice stops being cheap. SQS charges per request, so its
+
    bill grows in a straight line with traffic. Self-run systems charge for machines, disks,
-   cross-zone network traffic, and people, so their bill is mostly fixed until you outgrow the
-   cluster. Those two curves cross, and Part 18 calculates where.
+       cross-zone network traffic, and people, so their bill is mostly fixed until you outgrow the
+       cluster. Those two curves cross, and Part 18 calculates where.
 5. **Reversibility** decides how much the first four mistakes will cost to fix. Redpanda speaks
+
    Kafka's protocol, so moving between those two is a reconfiguration plus a data copy. Moving
-   from SQS to Kafka changes how every consumer is written.
+       from SQS to Kafka changes how every consumer is written.
 
 The landscape on the two axes that matter most for a first comparison — "does it keep messages after they
 are read?" and "who operates it?" — looks like this:
@@ -162,8 +170,8 @@ once it is acknowledged. It is the only one of the four that is designed to be b
 explains what that flexibility costs.
 
 This document is about the four named systems, but you should know that the boundary is blurring.
-Kafka 4.2 added **share groups** (queue-style consumption on top of a Kafka topic). SQS FIFO adds
-ordering to a queue. Several newer systems (WarpStream, AutoMQ, Bufstream, and the accepted but not
+Kafka 4.2 added **share groups** (queue-style consumption on top of a Kafka topic). ++*SQS FIFO adds
+ordering to a queu*++e. Several newer systems (WarpStream, AutoMQ, Bufstream, and the accepted but not
 yet production-ready Kafka proposal KIP-1150 for "diskless topics") speak the Kafka protocol while
 storing data directly in object storage such as S3. The mental models in Part 2 still apply to all
 of them; only the cost and latency numbers move.
@@ -205,10 +213,10 @@ warehouse loader, fraud, email notifications, seller payouts, and four others. T
 matter more than volume:
 
 - **Per-order ordering.** If "refunded" is processed before "paid" for order `ord_8823190`, the
-  seller payout service pays a seller for a refunded order.
+seller payout service pays a seller for a refunded order.
 - **Replay.** When the recommendations team ships a new model, it needs to re-read the last 72
-  hours of events. When a consumer has a bug that corrupted its output, it needs to rewind and
-  re-process.
+hours of events. When a consumer has a bug that corrupted its output, it needs to rewind and
+re-process.
 
 ### W2 — `clickstream.events`: the high-volume stream
 
@@ -359,10 +367,10 @@ That is a **queue**. In SQS terms:
 
 - A producer **sends** a message; it sits in the queue.
 - A consumer **receives** it. The message is not deleted; it becomes **invisible** to other
-  consumers for a period called the **visibility timeout** (30 seconds by default).
+consumers for a period called the **visibility timeout** (30 seconds by default).
 - If the consumer finishes, it **deletes** the message. It is gone forever.
 - If the consumer crashes or takes too long, the visibility timeout expires and the message
-  becomes visible again for another consumer to receive.
+becomes visible again for another consumer to receive.
 
 The system's bookkeeping is **per message**: for each message, is it visible, invisible until a
 certain time, or deleted?
@@ -378,10 +386,10 @@ back and read again.
 That is a **log**. In Kafka terms:
 
 - A producer **appends** a record to the end of a **partition** (one ordered sequence of records;
-  a topic is split into many partitions so the work can be spread across machines).
+a topic is split into many partitions so the work can be spread across machines).
 - Each record gets a sequential number called an **offset**.
 - Each **consumer group** (one logical reader, possibly many processes) stores one number per
-  partition: the offset it has processed up to. That number is its **committed offset**.
+partition: the offset it has processed up to. That number is its **committed offset**.
 - Records are deleted by **retention** — after a configured time or size — not by being read.
 
 The bookkeeping is **per reader per partition**: one integer.
@@ -478,8 +486,8 @@ both roles, and it adds subject-based filtering on top — a consumer can read o
 The lines between these models are blurring:
 
 - **Kafka 4.2 share groups** (KIP-932, production-ready since Kafka 4.2 in early 2026) let many
-  consumers read the same partition, acknowledge records one at a time, and have failed records
-  redelivered — queue behaviour on top of a log.
+consumers read the same partition, acknowledge records one at a time, and have failed records
+redelivered — queue behaviour on top of a log.
 - **SQS FIFO** adds per-group ordering and deduplication to a queue.
 - **JetStream** offers both models in one system.
 
@@ -501,28 +509,28 @@ that create its trade-offs. Each term below is defined the first time it appears
 
 - A **broker** is one Kafka server process. Riverbend runs six.
 - A **topic** is a named stream of records, such as `orders.created`. It is split into
-  **partitions**; `orders.created` has 24.
+**partitions**; `orders.created` has 24.
 - Each partition is stored as a sequence of **segment files** on the broker's disk. New records are
-  appended to the newest segment. Old segments are deleted when retention expires.
+appended to the newest segment. Old segments are deleted when retention expires.
 - Each partition has **replicas** — copies on different brokers. With a **replication factor** (RF)
-  of 3, there are three copies. One replica is the **leader**; producers write to it and, by default,
-  consumers read from it. The others are **followers**, which continuously fetch new records from
-  the leader.
+of 3, there are three copies. One replica is the **leader**; producers write to it and, by default,
+consumers read from it. The others are **followers**, which continuously fetch new records from
+the leader.
 - The **in-sync replica set** (ISR) is the set of replicas that are caught up with the leader (by
-  default, within the last 30 seconds — `replica.lag.time.max.ms`). A follower that falls behind is
-  removed from the ISR; when it catches up, it is added back.
+default, within the last 30 seconds — `replica.lag.time.max.ms`). A follower that falls behind is
+removed from the ISR; when it catches up, it is added back.
 - The **high watermark** is the highest offset that every ISR member has. Consumers can only read up
-  to the high watermark, which guarantees that a consumer never reads a record that could later
-  disappear if the leader failed.
+to the high watermark, which guarantees that a consumer never reads a record that could later
+disappear if the leader failed.
 - **Controllers** hold the cluster's metadata: which brokers exist, which broker leads each
-  partition, every topic's configuration. Since Kafka 4.0 (March 2025), this metadata lives in
-  Kafka's own internal log, replicated between controllers with the Raft consensus protocol — a mode
-  called **KRaft**. Before 4.0, it lived in a separate system, ZooKeeper, which 4.0 removed
-  entirely. Riverbend runs three dedicated controllers, one per AZ.
+partition, every topic's configuration. Since Kafka 4.0 (March 2025), this metadata lives in
+Kafka's own internal log, replicated between controllers with the Raft consensus protocol — a mode
+called **KRaft**. Before 4.0, it lived in a separate system, ZooKeeper, which 4.0 removed
+entirely. Riverbend runs three dedicated controllers, one per AZ.
 - A **consumer group** is a set of consumer processes that share the work of reading a topic. Kafka
-  assigns each partition to exactly one member of the group. One broker acts as the group's
-  **coordinator**, tracking membership and storing committed offsets in an internal topic called
-  `__consumer_offsets`.
+assigns each partition to exactly one member of the group. One broker acts as the group's
+**coordinator**, tracking membership and storing committed offsets in an internal topic called
+`__consumer_offsets`.
 
 ```mermaid
 flowchart TB
@@ -552,14 +560,15 @@ flowchart TB
 When a producer sends a batch to the partition leader:
 
 1. The leader appends the batch to its segment file. The write goes into the **page cache** — the
+
    area of RAM the Linux kernel uses to hold recently written and read file data. The kernel
-   writes it to the physical disk later, on its own schedule (by default, dirty data older than
-   about 30 seconds is written back).
+       writes it to the physical disk later, on its own schedule (by default, dirty data older than
+       about 30 seconds is written back).
 2. Followers fetch the new records and append them to their own page caches.
 3. Once every ISR member has the records, the leader advances the high watermark.
 4. If the producer asked for `acks=all`, the leader now responds "acknowledged".
 
-Notice what is missing: **Kafka does not call `fsync` before acknowledging.** `fsync` is the system
+Notice what is missing: **Kafka does not call** `fsync` **before acknowledging.** `fsync` is the system
 call that forces data from the page cache onto the physical disk. Kafka deliberately skips it by
 default and relies on replication instead — the reasoning being that three copies in memory on three
 machines in three AZs are less likely to all disappear than one copy on one disk. Part 8 examines
@@ -604,15 +613,15 @@ on the broker). This matters a great deal for cost, as Part 18 shows.
 ### What Kafka costs you, in exchange
 
 - **A JVM.** Brokers run on the Java virtual machine. Garbage collection pauses add tail latency,
-  and the heap must be sized and the collector tuned (typically a 6 GB heap with G1; most of the
-  machine's RAM is deliberately left free for the page cache).
+and the heap must be sized and the collector tuned (typically a 6 GB heap with G1; most of the
+machine's RAM is deliberately left free for the page cache).
 - **Many moving parts.** Brokers, controllers, the rebalancing tool (most teams use Cruise Control),
-  a schema registry, Connect workers, monitoring for lag. Each needs someone who understands it.
+a schema registry, Connect workers, monitoring for lag. Each needs someone who understands it.
 - **Partition count is a design decision you cannot easily undo.** Adding partitions to a keyed
-  topic changes which partition each key maps to, which breaks per-key ordering for keys that are
-  in flight during the change. You size partitions up front for future parallelism.
+topic changes which partition each key maps to, which breaks per-key ordering for keys that are
+in flight during the change. You size partitions up front for future parallelism.
 - **Rebalancing data is slow.** Moving partitions to a new broker means copying their data over the
-  network. Part 14 derives how long that takes at Riverbend: about seven hours.
+network. Part 14 derives how long that takes at Riverbend: about seven hours.
 
 What you get in return is the most mature, most widely understood, most widely supported streaming
 system there is. Every stream processor, every CDC tool, every data warehouse loader has a Kafka
@@ -667,7 +676,7 @@ design loses much of its advantage, because one core's stall cannot be absorbed 
 
 Redpanda does not use the Linux page cache. It reads and writes with direct I/O and keeps its own
 cache in memory it manages. That lets it control exactly when data reaches the disk, and **by
-default it calls `fsync` before acknowledging an `acks=all` write**: a majority of replicas have the
+default it calls** `fsync` **before acknowledging an** `acks=all` **write**: a majority of replicas have the
 data on durable storage before the producer hears "acknowledged". That is a stronger default than
 Kafka's (Part 8). Since version 24.1 you can relax it per topic with **write caching**, which
 acknowledges once a majority has the data in memory — the same bet Kafka makes — in exchange for
@@ -768,10 +777,10 @@ is gone. It offers three patterns natively:
 
 - **Publish/subscribe**: every matching subscriber gets a copy.
 - **Queue groups**: subscribers that join the same queue group share the messages — each message goes
-  to one member. This is load balancing without any broker-side state.
+to one member. This is load balancing without any broker-side state.
 - **Request/reply**: the requester publishes with a unique reply subject (an "inbox") and waits for
-  one answer. This turns NATS into a service-to-service RPC layer with built-in load balancing and
-  discovery: a service just subscribes to `inventory.lookup` and any instance can answer.
+one answer. This turns NATS into a service-to-service RPC layer with built-in load balancing and
+discovery: a service just subscribes to `inventory.lookup` and any instance can answer.
 
 That last pattern is why NATS shows up in so many architectures: it replaces a service mesh, a load
 balancer, and a message broker with one system.
@@ -787,32 +796,32 @@ sequence number. You choose:
 - **Subjects** it captures, such as `warehouse.*.scan.>`.
 - **Storage**: `file` or `memory`.
 - **Replicas**: 1 to 5. A replicated stream is a Raft group, like a Redpanda partition, so 3 is the
-  normal production choice.
+normal production choice.
 - **Retention policy**, which is where JetStream's dual nature shows:
   - `limits` — keep messages until a limit on age, total size, or count is reached. This is a log.
   - `interest` — keep each message until every consumer that existed when it arrived has
-    acknowledged it.
+  acknowledged it.
   - `workqueue` — delete each message as soon as any consumer acknowledges it. This is a queue.
 - **Discard policy** when a limit is hit: `old` (drop the oldest messages, like Kafka retention) or
-  `new` (reject new publishes — the producer gets an error, which is real backpressure).
+`new` (reject new publishes — the producer gets an error, which is real backpressure).
 - **Duplicate window**: if a publisher sets a `Nats-Msg-Id` header, the stream drops repeats of the
-  same ID within this window (2 minutes by default).
+same ID within this window (2 minutes by default).
 
 A **consumer** is a server-side cursor over a stream. Unlike a Kafka consumer group, it lives on the
 server and tracks acknowledgement per message, not just a position. You choose:
 
 - **Durable or ephemeral** (does it survive when no client is connected?).
 - **Pull or push** (does the client ask for batches, or does the server send them?). Pull is the
-  recommended default for new work because the client controls its own rate.
+recommended default for new work because the client controls its own rate.
 - **Filter subjects**, so a consumer can read only `warehouse.07.>` from a stream holding all
-  warehouses.
+warehouses.
 - **Ack policy**: `explicit` (each message acknowledged individually), `all` (acknowledging message
-  N acknowledges everything before it, like a Kafka offset commit), or `none`.
+N acknowledges everything before it, like a Kafka offset commit), or `none`.
 - **AckWait** (30 s default): how long before an unacknowledged message is redelivered — the same idea
-  as SQS's visibility timeout.
+as SQS's visibility timeout.
 - **MaxDeliver** and **BackOff**: how many times to redeliver, and with what delays.
 - **MaxAckPending** (1,000 by default): how many messages can be delivered but not yet acknowledged.
-  This is the consumer's flow-control limit.
+This is the consumer's flow-control limit.
 
 ```mermaid
 flowchart LR
@@ -831,14 +840,14 @@ scaling cost: a stream with 50 R3 consumers is 51 Raft groups. Part 11 and Part 
 NATS servers connect in three ways, and the third one is unusual enough to be a deciding factor:
 
 - A **cluster** is a set of servers (usually 3 or 5) that share routing and host JetStream assets
-  with Raft.
+with Raft.
 - A **supercluster** is several clusters, often in different regions, connected by **gateways**.
-  Subject interest propagates globally, so a request published in Europe can be answered by a
-  service in the US if no European instance exists.
+Subject interest propagates globally, so a request published in Europe can be answered by a
+service in the US if no European instance exists.
 - A **leaf node** is a server that connects to a cluster as a client would, extending it into
-  another network — a warehouse, a factory, a ship, a retail store. The leaf node keeps working when
-  its uplink drops. It can run its own JetStream **domain** with local streams, and a central stream
-  can **source** from it (pull its messages in, asynchronously, catching up after the link returns).
+another network — a warehouse, a factory, a ship, a retail store. The leaf node keeps working when
+its uplink drops. It can run its own JetStream **domain** with local streams, and a central stream
+can **source** from it (pull its messages in, asynchronously, catching up after the link returns).
 
 ```mermaid
 flowchart TB
@@ -897,15 +906,15 @@ other system here matches.
 You pay with these costs:
 
 - **A stream's throughput is bounded by its single Raft leader.** To go beyond what one leader can
-  handle, you split the data across several streams using subject mapping (Part 11). Kafka does
-  this splitting for you with partitions; in JetStream you design it.
+handle, you split the data across several streams using subject mapping (Part 11). Kafka does
+this splitting for you with partitions; in JetStream you design it.
 - **Per-object overhead.** Every replicated stream and every replicated durable consumer is a Raft
-  group. Thousands of them put real load on the servers and on the cluster's metadata leader.
+group. Thousands of them put real load on the servers and on the cluster's metadata leader.
 - **A weaker default for durability.** By default JetStream flushes data to disk every two minutes
-  rather than before acknowledging, and a December 2025 Jepsen analysis demonstrated data loss
-  because of it (Part 8).
+rather than before acknowledging, and a December 2025 Jepsen analysis demonstrated data loss
+because of it (Part 8).
 - **A smaller ecosystem for analytics.** There is no NATS equivalent of Kafka Connect's hundreds of
-  connectors or of Kafka's position as the reference input for Flink and Spark.
+connectors or of Kafka's position as the reference input for Flink and Spark.
 
 ---
 
@@ -918,7 +927,7 @@ You get an HTTPS API with a handful of operations. AWS runs everything behind it
 
 - `SendMessage` / `SendMessageBatch` (up to 10 messages per call).
 - `ReceiveMessage` (up to 10 messages per call), which returns each message with a **receipt handle**
-  — a token you need in order to delete it or change its timeout.
+— a token you need in order to delete it or change its timeout.
 - `DeleteMessage` / `DeleteMessageBatch`.
 - `ChangeMessageVisibility`, to extend or shorten a message's invisibility.
 
@@ -1143,14 +1152,14 @@ most teams believe.
 
 Three terms first:
 
-- **`fsync`** forces data from the operating system's memory buffers onto the physical storage
-  device. Until it completes, data that has been "written" by a program can still be lost if the
-  machine loses power.
+- `fsync` forces data from the operating system's memory buffers onto the physical storage
+device. Until it completes, data that has been "written" by a program can still be lost if the
+machine loses power.
 - A **correlated failure** is one where several machines fail at the same moment for the same
-  reason: a power event that hits a whole data centre, a bad kernel update rolled out everywhere, a
-  Kubernetes node that hosts three replicas of the same partition.
+reason: a power event that hits a whole data centre, a bad kernel update rolled out everywhere, a
+Kubernetes node that hosts three replicas of the same partition.
 - A **replica placement** is where the copies physically live. Three copies on three machines in the
-  same rack protect you from one machine failing, not from the rack losing power.
+same rack protect you from one machine failing, not from the rack losing power.
 
 ### Kafka: replication instead of disk flushes
 
@@ -1174,11 +1183,14 @@ idempotence enabled, which sounds safe. But the **broker** default for `min.insy
 **1**. Walk through what that means for Riverbend's `orders.created` if nobody changed it:
 
 1. Broker 3's disk becomes slow. Its replica of partition 17 falls more than 30 seconds behind and is
+
    removed from the ISR. Broker 5 is restarted for patching and is also out of the ISR for a while.
 2. The ISR for partition 17 is now just the leader, broker 1.
 3. `acks=all` means "all members of the ISR". The ISR has one member. So every produce is
+
    acknowledged after being written to broker 1's page cache alone.
 4. Broker 1's instance is terminated by an EC2 hardware failure. Every write acknowledged during
+
    step 3 that the followers had not fetched is gone.
 
 Nothing in that sequence logged an error. That is why the Kafka collection in this repository calls
@@ -1189,7 +1201,7 @@ set to each broker's AZ, so Kafka places the replicas in different AZs), an ackn
 in memory on at least two brokers in two different AZs. To lose it, both must lose power before the
 kernel writes the data to disk — a window of roughly 30 seconds by Linux defaults — and before any
 other replica fetches it. Separate AZs have separate power, so this needs a correlated failure
-across AZs, which is rare. But notice the conditions: **if `broker.rack` is not set, Kafka does not
+across AZs, which is rare. But notice the conditions: **if** `broker.rack` **is not set, Kafka does not
 know where the AZs are, and all three replicas of a partition can land in the same AZ.** If brokers
 run on Kubernetes without anti-affinity rules, replicas can land on the same physical host. In those
 cases a single power event can take out every in-memory copy.
@@ -1232,21 +1244,21 @@ that the handling of corrupted files was still being worked on.
 What this means in practice:
 
 - For data that must survive correlated failures (money, orders, audit trails), set
-  `sync_interval: always` and **measure the throughput cost on your hardware**. On local NVMe it is
-  modest. On network-attached disks such as EBS, small synchronous publishes slow down considerably.
+`sync_interval: always` and **measure the throughput cost on your hardware**. On local NVMe it is
+modest. On network-attached disks such as EBS, small synchronous publishes slow down considerably.
 - Place the three replicas in three AZs: tag each server with its AZ (`server_tags: ["az:us-east-1a"]`)
-  and set `unique_tag: "az"` in the JetStream configuration, so no two replicas of a stream share an
-  AZ. This is the same protection Kafka's rack awareness gives.
+and set `unique_tag: "az"` in the JetStream configuration, so no two replicas of a stream share an
+AZ. This is the same protection Kafka's rack awareness gives.
 - Read the release notes for your exact version; the sync behaviour has continued to change through
-  the 2.14 and 2.15 lines.
+the 2.14 and 2.15 lines.
 
 Two client-side traps make JetStream lose data with no server fault at all:
 
 - **Publishing with a core NATS publish to a subject that a stream captures** stores the message,
-  but the publisher gets no acknowledgement. If the stream leader is mid-election, the message is
-  silently dropped. Use the JetStream publish call, which waits for a `PubAck`.
+but the publisher gets no acknowledgement. If the stream leader is mid-election, the message is
+silently dropped. Use the JetStream publish call, which waits for a `PubAck`.
 - **Asynchronous JetStream publishing** returns a future. If your code never checks those futures,
-  failed publishes go unnoticed.
+failed publishes go unnoticed.
 
 ### SQS: AWS's problem, with different failure modes
 
@@ -1258,14 +1270,14 @@ thought.
 SQS messages are lost in other ways, all of them on your side of the API:
 
 - **Retention expiry.** A consumer outage longer than the retention period (4 days by default)
-  deletes the oldest messages without any error. Set retention to the maximum 14 days for anything
-  important, and alarm on `ApproximateAgeOfOldestMessage`.
+deletes the oldest messages without any error. Set retention to the maximum 14 days for anything
+important, and alarm on `ApproximateAgeOfOldestMessage`.
 - **Batch partial failure.** `SendMessageBatch` returns HTTP 200 even when some of the ten entries
-  failed; the failures are listed in a `Failed` field of the response. Code that checks only the
-  HTTP status loses those messages silently. (`DeleteMessageBatch` has the same shape, and ignoring
-  its failures causes duplicates instead.)
+failed; the failures are listed in a `Failed` field of the response. Code that checks only the
+HTTP status loses those messages silently. (`DeleteMessageBatch` has the same shape, and ignoring
+its failures causes duplicates instead.)
 - **Deleting before processing.** A consumer that deletes on receipt and then crashes loses the
-  message. This is at-most-once delivery by mistake.
+message. This is at-most-once delivery by mistake.
 
 ### Where your message is at the moment of acknowledgement
 
@@ -1303,37 +1315,39 @@ durable" are both statements about configurations nobody has looked at.
 ### Three delivery guarantees, defined
 
 - **At-most-once**: a message is delivered zero or one times. You never see duplicates, but you can
-  lose messages. Core NATS works this way; so does any consumer that acknowledges before processing.
+lose messages. Core NATS works this way; so does any consumer that acknowledges before processing.
 - **At-least-once**: a message is delivered one or more times. You never lose a message that was
-  acknowledged to the producer, but you can see duplicates. This is the normal mode of all four
-  systems.
+acknowledged to the producer, but you can see duplicates. This is the normal mode of all four
+systems.
 - **Exactly-once**: every message affects the result exactly one time. No system can deliver a
-  message exactly once over an unreliable network in general, so in practice "exactly-once" means
-  **at-least-once delivery plus deduplication** somewhere — in the broker, in the consumer, or in
-  the database the consumer writes to.
+message exactly once over an unreliable network in general, so in practice "exactly-once" means
+**at-least-once delivery plus deduplication** somewhere — in the broker, in the consumer, or in
+the database the consumer writes to.
 
 Duplicates come from two places, and it helps to keep them separate:
 
 1. **Producer retries.** The producer sends, the acknowledgement is lost, the producer sends again.
+
    Now the broker has two copies.
 2. **Consumer redelivery.** The consumer processes a message, then crashes before acknowledging or
+
    committing. The message is delivered again.
 
 ### How each system handles producer duplicates
 
 - **Kafka and Redpanda — the idempotent producer.** Each producer gets a producer ID, and each batch
-  carries a sequence number per partition. The broker remembers the last sequence numbers it has
-  accepted and drops a retried batch it has already written. This is on by default in Kafka since
-  3.0 and preserves order with up to five requests in flight. It only covers retries *within one
-  producer session*: if checkout-api restarts and re-sends the event from its outbox, the new process
-  has a new producer ID and the broker cannot tell it is a duplicate.
+carries a sequence number per partition. The broker remembers the last sequence numbers it has
+accepted and drops a retried batch it has already written. This is on by default in Kafka since
+3.0 and preserves order with up to five requests in flight. It only covers retries *within one
+producer session*: if checkout-api restarts and re-sends the event from its outbox, the new process
+has a new producer ID and the broker cannot tell it is a duplicate.
 - **NATS JetStream — message ID deduplication.** The publisher sets `Nats-Msg-Id: evt_77120`. The
-  stream drops any later message with the same ID within the duplicate window (2 minutes by default,
-  configurable). Because the ID comes from your application, this works across process restarts —
-  as long as the retry happens within the window.
+stream drops any later message with the same ID within the duplicate window (2 minutes by default,
+configurable). Because the ID comes from your application, this works across process restarts —
+as long as the retry happens within the window.
 - **SQS FIFO — deduplication ID.** Same idea, with a fixed 5-minute window, using an explicit
-  `MessageDeduplicationId` or a hash of the message body. **SQS standard queues have no producer
-  deduplication.**
+`MessageDeduplicationId` or a hash of the message body. **SQS standard queues have no producer
+deduplication.**
 
 ### How each system handles ordering
 
@@ -1402,18 +1416,18 @@ unless you design for it.
 ### Exactly-once, system by system
 
 - **Kafka transactions** let a producer write to several partitions and commit consumer offsets in
-  one atomic step. Consumers with `isolation.level=read_committed` see either all of a transaction or
-  none of it. This gives exactly-once for **read from Kafka, process, write to Kafka** pipelines, such
-  as Kafka Streams and Flink jobs. It does **not** cover side effects outside Kafka: if billing writes
-  a charge to PostgreSQL, Kafka transactions cannot make that write happen once.
+one atomic step. Consumers with `isolation.level=read_committed` see either all of a transaction or
+none of it. This gives exactly-once for **read from Kafka, process, write to Kafka** pipelines, such
+as Kafka Streams and Flink jobs. It does **not** cover side effects outside Kafka: if billing writes
+a charge to PostgreSQL, Kafka transactions cannot make that write happen once.
 - **Redpanda** supports the same transactional API.
 - **JetStream** combines message-ID deduplication on publish with a **double acknowledgement** on
-  consume (the client waits for the server to confirm it received the ack, so the client knows the
-  message will not be redelivered). Together these give exactly-once within the duplicate window.
+consume (the client waits for the server to confirm it received the ack, so the client knows the
+message will not be redelivered). Together these give exactly-once within the duplicate window.
 - **SQS FIFO** advertises "exactly-once processing": SQS will not itself introduce a duplicate within
-  the 5-minute window, and a deleted message is never redelivered. But if your consumer charges the
-  card and crashes before calling `DeleteMessage`, the message reappears and the card is charged
-  again.
+the 5-minute window, and a deleted message is never redelivered. But if your consumer charges the
+card and crashes before calling `DeleteMessage`, the message reappears and the card is charged
+again.
 
 So in every system, **a side effect outside the broker needs an idempotency key**. For billing, that
 looks like this:
@@ -1477,17 +1491,19 @@ You have four options, each with a cost:
 1. **Retry forever in place.** Correct, but stalls the partition until a human intervenes.
 2. **Log and skip.** Keeps the partition moving, but loses the event.
 3. **Retry topics and a dead-letter topic.** The consumer publishes the failed record to
+
    `orders.created.billing.retry-1m`, commits its offset, and moves on. A separate consumer reads the
-   retry topic after the delay; after a set number of attempts the record goes to
-   `orders.created.billing.dlq`. This keeps the partition moving and keeps the event, but it **breaks
-   per-key ordering**: later events for that order (say, a second refund) are processed before the
-   retried one. The fix is to "park" the key — remember which keys have a record in retry, and divert
-   their later events to the retry path too. That is real code you must write and test.
+       retry topic after the delay; after a set number of attempts the record goes to
+       `orders.created.billing.dlq`. This keeps the partition moving and keeps the event, but it **breaks
+       per-key ordering**: later events for that order (say, a second refund) are processed before the
+       retried one. The fix is to "park" the key — remember which keys have a record in retry, and divert
+       their later events to the retry path too. That is real code you must write and test.
 4. **Share groups (Kafka 4.2).** A share-group consumer acknowledges records individually, with
+
    `ACCEPT`, `RELEASE` (try again later), `REJECT` (unprocessable, do not deliver again), or `RENEW`
-   (I need more time). Records are redelivered up to a delivery-count limit. This is queue-style
-   failure handling on a topic — at the cost of ordering, and with dead-letter routing still something
-   you arrange yourself in 4.2. Redpanda support for share groups needs to be checked for your version.
+       (I need more time). Records are redelivered up to a delivery-count limit. This is queue-style
+       failure handling on a topic — at the cost of ordering, and with dead-letter routing still something
+       you arrange yourself in 4.2. Redpanda support for share groups needs to be checked for your version.
 
 Kafka Connect has built-in error handling for connectors (`errors.tolerance=all` with a dead-letter
 topic), but application consumers have to implement option 3 themselves or use a library that does.
@@ -1496,10 +1512,10 @@ topic), but application consumers have to implement option 3 themselves or use a
 
 A JetStream consumer can respond to each message individually:
 
-- **`Ack`** — done.
-- **`Nak`**, optionally with a delay — failed, redeliver later.
-- **`InProgress`** — still working; reset the `AckWait` timer.
-- **`Term`** — never redeliver this message.
+- `Ack` — done.
+- `Nak`, optionally with a delay — failed, redeliver later.
+- `InProgress` — still working; reset the `AckWait` timer.
+- `Term` — never redeliver this message.
 
 The consumer configuration adds `MaxDeliver` (for example, 5) and `BackOff` (for example,
 `[1s, 10s, 1m, 5m]`, the delays between successive redeliveries). The poison message is redelivered
@@ -1523,13 +1539,13 @@ moves the messages back to the source queue. Everything else in the queue flows 
 Three details that matter in practice:
 
 - **Exponential backoff** is done by calling `ChangeMessageVisibility` on failure — for example,
-  setting the timeout to `10 s × 2^(receive count)` — because SQS's own retry interval is fixed at the
-  visibility timeout.
+setting the timeout to `10 s × 2^(receive count)` — because SQS's own retry interval is fixed at the
+visibility timeout.
 - **DLQ retention must be longer than the source queue's.** For standard queues, a message's
-  retention clock starts when it was first sent and is not reset when it moves to the DLQ. A message
-  that spent 3 days failing in a 4-day source queue has 1 day left in a 4-day DLQ.
+retention clock starts when it was first sent and is not reset when it moves to the DLQ. A message
+that spent 3 days failing in a 4-day source queue has 1 day left in a 4-day DLQ.
 - **With Lambda, enable partial batch responses** (`ReportBatchItemFailures`). Otherwise one bad
-  message in a batch of ten makes Lambda retry all ten.
+message in a batch of ten makes Lambda retry all ten.
 
 ### The visibility timeout trap, worked through for W3
 
@@ -1594,12 +1610,15 @@ backlog growth at peak                       = 3,400 − 686 = 2,714 events/s
 There are four ways out, and the cheapest one is usually not "more partitions":
 
 1. **Batch the work.** If billing writes 100 events in one database transaction, the per-event cost
+
    might drop from 35 ms to about 3 ms, which is about 333 events per second per instance and
-   24 × 333 ≈ 8,000 events per second total. This fixes the problem without touching the topic.
+       24 × 333 ≈ 8,000 events per second total. This fixes the problem without touching the topic.
 2. **More partitions.** Effective, but adding partitions to an existing keyed topic remaps keys and
+
    breaks ordering for in-flight keys. Do it at creation time: size partitions for the parallelism
-   you expect in two to three years.
+       you expect in two to three years.
 3. **Key-level concurrency within a partition.** Libraries such as Confluent's parallel consumer
+
    process different keys from the same partition concurrently while keeping each key in order.
 4. **Share groups**, if this consumer does not need ordering.
 
@@ -1656,16 +1675,16 @@ flowchart LR
     end
 ```
 
-- **Kafka and Redpanda**: adding the twelfth consumer group adds a bookmark and some network and
-  disk-read load. The data is stored once. A new group can start from the beginning of retention.
+- **Kafka and Redpanda**: adding the twelfth consumer group adds a bookmark and ++*some network and
+disk-read load.*++ The data is stored once. A new group can start from the beginning of retention.
 - **JetStream**: adding a consumer adds a server-side object; at R3, that object is a Raft group.
-  Eleven consumers are cheap. Thousands of durable replicated consumers on one cluster — for example,
-  one per tenant — need planning (use R1 or memory-backed consumers where losing consumer state is
-  acceptable). A new consumer can start from the beginning of the stream.
-- **SQS**: each reader needs its own queue, subscribed to an SNS topic (or an EventBridge rule). Each
-  queue is billed separately, so request cost grows in direct proportion to the number of readers. A
-  new reader receives only messages published **after** its subscription was created; there is no
-  history to read.
+Eleven consumers are cheap. Thousands of durable replicated consumers on one cluster — for example,
+one per tenant — need planning (use R1 or memory-backed consumers where losing consumer state is
+acceptable). A new consumer can start from the beginning of the stream.
+- **SQS**: **each reader needs its own queue, subscribed to an SNS topic (or an EventBridge rule**). ++Each
+queue is billed separately, so request cost grows in direct proportion to the number of readers++. A
+new reader receives only messages published **after** its subscription was created; there is no
+history to read.
 
 That last point is the one teams discover late. When Riverbend's recommendations team wants to train
 a new model on the last 72 hours of orders, Kafka lets them start a new consumer group at the offset
@@ -1687,13 +1706,13 @@ queue and workers — cost nothing while idle; the brokers of the other three ke
 ### The terms
 
 - **Throughput** is how much data moves per second: messages per second, or megabytes per second.
-  Both matter; small messages stress per-message overhead, large ones stress bandwidth.
+Both matter; small messages stress per-message overhead, large ones stress bandwidth.
 - **Produce latency** is the time from a producer sending a message to receiving the
-  acknowledgement. **End-to-end latency** is from sending to a consumer receiving it.
+acknowledgement. **End-to-end latency** is from sending to a consumer receiving it.
 - **Percentiles**: p50 is the median; p99 means 99% of messages were faster. **Tail latency** means
-  the high percentiles (p99, p99.9, maximum). A system with a 3 ms median and a 400 ms p99.9 will
-  breach a 15 ms budget once every thousand messages — at W5's 1,600 messages per second, about
-  1.6 times per second.
+the high percentiles (p99, p99.9, maximum). A system with a 3 ms median and a 400 ms p99.9 will
+breach a 15 ms budget once every thousand messages — at W5's 1,600 messages per second, about
+1.6 times per second.
 
 ### Where latency comes from
 
@@ -1723,13 +1742,13 @@ real differences are in throughput per unit of hardware and in the **tail**.
 
 ### Throughput ceilings, and what bounds each
 
-| | Kafka | Redpanda | NATS JetStream | SQS |
-|---|---|---|---|---|
-| Unit that serialises writes | Partition (one leader) | Partition (one leader, one core) | Stream (one Raft leader) | None visible (standard) |
-| Typical per-unit ceiling | Tens of MB/s per partition | Tens of MB/s or more per partition | Tens of thousands to low hundreds of thousands of small msgs/s per stream with asynchronous or batch publishing | Standard: effectively unlimited; FIFO: 3,000 msgs/s per queue by default with batching, far higher in high-throughput mode |
-| How you scale | More partitions and brokers, automatic | Same, fewer nodes for the same load if CPU-bound | More streams via subject mapping, manual | AWS does it |
-| Cluster ceiling in practice | GB/s with enough brokers | GB/s | Hundreds of MB/s across many streams | Your budget |
-| Synchronous one-at-a-time publishing | Rarely used | Rarely used | Bounded by round trip: ~3 ms means ~330 msgs/s per publisher | Bounded by API latency: ~20 ms means ~50 msgs/s per thread |
+|                                      | Kafka                                  | Redpanda                                         | NATS JetStream                                                                                                  | SQS                                                                                                                        |
+| ------------------------------------ | -------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Unit that serialises writes          | Partition (one leader)                 | Partition (one leader, one core)                 | Stream (one Raft leader)                                                                                        | None visible (standard)                                                                                                    |
+| Typical per-unit ceiling             | Tens of MB/s per partition             | Tens of MB/s or more per partition               | Tens of thousands to low hundreds of thousands of small msgs/s per stream with asynchronous or batch publishing | Standard: effectively unlimited; FIFO: 3,000 msgs/s per queue by default with batching, far higher in high-throughput mode |
+| How you scale                        | More partitions and brokers, automatic | Same, fewer nodes for the same load if CPU-bound | More streams via subject mapping, manual                                                                        | AWS does it                                                                                                                |
+| Cluster ceiling in practice          | GB/s with enough brokers               | GB/s                                             | Hundreds of MB/s across many streams                                                                            | Your budget                                                                                                                |
+| Synchronous one-at-a-time publishing | Rarely used                            | Rarely used                                      | Bounded by round trip: ~3 ms means ~330 msgs/s per publisher                                                    | Bounded by API latency: ~20 ms means ~50 msgs/s per thread                                                                 |
 
 The last row explains many disappointing first benchmarks. A producer that sends one message and
 waits for its acknowledgement before sending the next is measuring round-trip latency, not the
@@ -1740,14 +1759,14 @@ use asynchronous or batch publishing (the latter made first-class in 2.14). SQS 
 ### Where tail latency comes from in each system
 
 - **Kafka**: garbage-collection pauses; **page cache eviction** when a lagging consumer reads old data
-  from disk (W5's incident); ISR shrink and expand; leadership moving during rolling restarts; disk
-  saturation during partition reassignment.
+from disk (W5's incident); ISR shrink and expand; leadership moving during rolling restarts; disk
+saturation during partition reassignment.
 - **Redpanda**: no GC, and its own cache is not shared with a lagging reader in the same uncontrolled
-  way, which is why its tail is typically flatter. Its tail grows when **disks saturate** (including
-  when NVMe drives fill up and their internal garbage collection slows writes), when one core owns a
-  disproportionately hot partition, or when it runs on hardware it was not designed for.
+way, which is why its tail is typically flatter. Its tail grows when **disks saturate** (including
+when NVMe drives fill up and their internal garbage collection slows writes), when one core owns a
+disproportionately hot partition, or when it runs on hardware it was not designed for.
 - **NATS JetStream**: Raft leader elections; `fsync` cost if you set `sync_interval: always`; many Raft
-  groups competing for the same disk and CPU; slow-consumer handling.
+groups competing for the same disk and CPU; slow-consumer handling.
 - **SQS**: variance in API latency, throttling under sudden very large bursts, and client retries.
 
 ### How benchmarks mislead, and the controversy worth knowing
@@ -1763,15 +1782,19 @@ The lesson is not "Redpanda is slower" or "Kafka is slower". It is that no publi
 you how your workload will behave, and the most common sources of error are:
 
 1. **Unequal durability.** Kafka without `fsync` versus Redpanda with `fsync` is not a fair
+
    comparison. Either enable Redpanda's write caching or set Kafka to flush, so both make the same
-   promise. The same applies to JetStream's `sync_interval`.
+       promise. The same applies to JetStream's `sync_interval`.
 2. **Short runs.** A 10-minute test never sees segment rolling, retention deletion, drive garbage
+
    collection, or page-cache pressure. Run for at least 24 hours, ideally 72.
 3. **Empty disks.** Fill the disks to the level you will run at (60–80%) before measuring.
 4. **No catch-up reads.** Production always has a consumer that falls behind and catches up. Include
+
    one.
 5. **No failures.** Kill a node in the middle of the run and measure what happens to the tail.
 6. **The wrong message shape.** Use your real message sizes, key distribution, and number of
+
    producers and partitions.
 7. **Averages.** Report p50, p99, p99.9, and the maximum, at 50% and 80% of your target load.
 
@@ -1800,13 +1823,13 @@ xychart-beta
 The bars are p99.9 latency; the line is W5's 15 ms budget. Read the results carefully:
 
 - **Moving Kafka to local NVMe closed about two-thirds of the gap** (41 ms to 19 ms against
-  Redpanda's 9.4 ms). Much of what looks like a software difference in casual comparisons is a
-  hardware difference.
+Redpanda's 9.4 ms). Much of what looks like a software difference in casual comparisons is a
+hardware difference.
 - **Redpanda met the 15 ms budget with room to spare, and did so while fsyncing every write.** Kafka
-  on NVMe missed it at p99.9, though further tuning (GC settings, a dedicated cluster without
-  background load) might bring it close.
+on NVMe missed it at p99.9, though further tuning (GC settings, a dedicated cluster without
+background load) might bring it close.
 - **The median barely matters here.** All three are under 3.5 ms. A comparison that reported only
-  averages would have concluded they were equivalent.
+averages would have concluded they were equivalent.
 
 ---
 
@@ -1818,14 +1841,14 @@ producing and consuming while something is broken. Walk through the failures tha
 ### One server dies
 
 - **Kafka**: the active controller notices within seconds and makes another in-sync replica the
-  leader for each partition the dead broker led. Producers and consumers get errors, refresh their
-  metadata, and retry against the new leaders. With RF 3 and `min.insync.replicas=2`, writes
-  continue. Partitions are under-replicated until the broker returns or its replicas are moved.
+leader for each partition the dead broker led. Producers and consumers get errors, refresh their
+metadata, and retry against the new leaders. With RF 3 and `min.insync.replicas=2`, writes
+continue. Partitions are under-replicated until the broker returns or its replicas are moved.
 - **Redpanda**: each affected partition's Raft group elects a new leader once followers stop hearing
-  from the old one (typically a second or two). Same client behaviour as Kafka.
+from the old one (typically a second or two). Same client behaviour as Kafka.
 - **NATS JetStream**: each affected stream's and consumer's Raft group elects a new leader. Clients
-  reconnect to another server automatically (NATS clients are given several server URLs). **R1
-  streams on the dead server are unavailable until it returns** — R1 has no other copy.
+reconnect to another server automatically (NATS clients are given several server URLs). **R1
+streams on the dead server are unavailable until it returns** — R1 has no other copy.
 - **SQS**: you do not see servers. Nothing to do.
 
 ### One availability zone is lost
@@ -1859,52 +1882,52 @@ this headroom is part of what its per-request price pays for.
 ### A network partition isolates one server
 
 - **Kafka**: if a leader is cut off from the controllers and from its followers but still reachable by
-  some producers, the controller moves leadership away. The isolated broker cannot get its followers
-  to fetch, so with `min.insync.replicas=2` its `acks=all` writes fail rather than succeed on the wrong
-  side. With `acks=1`, it may accept writes that are later discarded when it rejoins and truncates its
-  log to match the new leader — acknowledged data lost without any error.
+some producers, the controller moves leadership away. The isolated broker cannot get its followers
+to fetch, so with `min.insync.replicas=2` its `acks=all` writes fail rather than succeed on the wrong
+side. With `acks=1`, it may accept writes that are later discarded when it rejoins and truncates its
+log to match the new leader — acknowledged data lost without any error.
 - **Redpanda and JetStream**: Raft prevents a leader on the minority side from committing anything.
-  It cannot gather a majority, so its writes time out, and it steps down.
+It cannot gather a majority, so its writes time out, and it steps down.
 - **SQS**: not visible to you.
 
 ### A disk fills up
 
 - **Kafka**: when a log directory runs out of space, the broker marks it offline; with one log
-  directory per broker, the broker stops. Because partitions are spread evenly, the other brokers
-  are usually close to full too, and the failure can cascade. Alert on disk usage at 70–75%.
+directory per broker, the broker stops. Because partitions are spread evenly, the other brokers
+are usually close to full too, and the failure can cascade. Alert on disk usage at 70–75%.
 - **Redpanda**: has free-space thresholds below which it starts rejecting writes instead of crashing,
-  so the failure is a loud "producers get errors" rather than a broker loss.
+so the failure is a loud "producers get errors" rather than a broker loss.
 - **NATS JetStream**: each stream has limits (`max_bytes`, `max_msgs`, `max_age`) and a discard policy,
-  and each server and account has a storage reservation. When a limit is hit, either old messages are
-  dropped (`discard: old`) or new publishes are rejected (`discard: new`) — a choice you make per
-  stream.
+and each server and account has a storage reservation. When a limit is hit, either old messages are
+dropped (`discard: old`) or new publishes are rejected (`discard: new`) — a choice you make per
+stream.
 - **SQS**: no disks. The equivalent is a backlog growing until retention starts deleting messages.
 
 ### A consumer stops or falls far behind
 
 - **Kafka and Redpanda**: lag grows. If it grows past retention, the oldest unread records are deleted.
-  When the consumer comes back, its committed offset no longer exists, and it resets according to
-  `auto.offset.reset` — **with `latest`, it silently skips everything it missed**. Monitor lag in time,
-  not in records, and compare it with retention.
+When the consumer comes back, its committed offset no longer exists, and it resets according to
+`auto.offset.reset` — **with** `latest`**, it silently skips everything it missed**. Monitor lag in time,
+not in records, and compare it with retention.
 - **NATS JetStream**: with `limits` retention, the same thing can happen. With `interest` or `workqueue`
-  retention plus `discard: new`, unacknowledged messages are kept and producers start getting errors
-  when the stream is full — the slow consumer pushes back on producers instead of losing data. You
-  choose which failure you prefer.
+retention plus `discard: new`, unacknowledged messages are kept and producers start getting errors
+when the stream is full — the slow consumer pushes back on producers instead of losing data. You
+choose which failure you prefer.
 - **SQS**: backlog grows; messages older than retention are deleted silently. Alarm on
-  `ApproximateAgeOfOldestMessage` well below the retention period.
+`ApproximateAgeOfOldestMessage` well below the retention period.
 
 ### The control plane is lost
 
 - **Kafka**: if the controller quorum loses its majority, existing leaders keep serving reads and
-  writes, but nothing can change: no leader elections, no new topics, no configuration changes. A
-  broker failure during this time leaves its partitions without a leader.
+writes, but nothing can change: no leader elections, no new topics, no configuration changes. A
+broker failure during this time leaves its partitions without a leader.
 - **Redpanda**: the same shape — the controller Raft group handles metadata; partition Raft groups keep
-  working.
+working.
 - **NATS JetStream**: the **meta leader** (elected across all JetStream servers in the cluster) handles
-  stream and consumer creation and placement. Without it, existing streams keep working; new ones
-  cannot be created.
+stream and consumer creation and placement. Without it, existing streams keep working; new ones
+cannot be created.
 - **SQS**: an SQS regional disruption affects every queue in that region at once, and you cannot fail
-  over unless you built a second region yourself (Part 15).
+over unless you built a second region yourself (Part 15).
 
 ### Availability side by side
 
@@ -1984,40 +2007,40 @@ configuration.
 ### Redpanda
 
 - **Rolling upgrades** use maintenance mode (`rpk cluster maintenance enable <node>`), which drains
-  leadership from a node before you restart it. Upgrades move one feature release at a time. With no
-  separate controller tier and no JVM warm-up, a three-node rolling upgrade at Riverbend takes about
-  12 minutes.
+leadership from a node before you restart it. Upgrades move one feature release at a time. With no
+separate controller tier and no JVM warm-up, a three-node rolling upgrade at Riverbend takes about
+12 minutes.
 - **Adding capacity**: in the community edition, the partition balancer moves partitions onto newly
-  added nodes. **Continuous data balancing** — rebalancing automatically when a node fails or disks
-  become uneven — is an enterprise feature. The physics of copying data is the same as Kafka's.
+added nodes. **Continuous data balancing** — rebalancing automatically when a node fails or disks
+become uneven — is an enterprise feature. The physics of copying data is the same as Kafka's.
 - **Fewer knobs**: `rpk` tunes the OS for the hardware, and there is no heap to size. Most clusters
-  run with few configuration changes.
+run with few configuration changes.
 - **What you monitor**: under-replicated and leaderless partitions, free storage against Redpanda's
-  thresholds, per-core CPU utilisation (a single hot core is a common bottleneck), and produce
-  latency.
+thresholds, per-core CPU utilisation (a single hot core is a common bottleneck), and produce
+latency.
 - **The depth problem**: when something unusual goes wrong, fewer people outside Redpanda Data can
-  read the C++ and Seastar internals to diagnose it. A support contract is more important than it is
-  for Kafka, where community knowledge is deep.
+read the C++ and Seastar internals to diagnose it. A support contract is more important than it is
+for Kafka, where community knowledge is deep.
 
 ### NATS JetStream
 
 - **Rolling restarts** are fast: the binary starts in well under a second. **Lame duck mode**
-  (`nats-server --signal ldm`) makes a server stop accepting new clients and gradually move existing
-  ones elsewhere before it shuts down.
+(`nats-server --signal ldm`) makes a server stop accepting new clients and gradually move existing
+ones elsewhere before it shuts down.
 - **Adding capacity does not move existing streams.** New servers receive new streams. To move an
-  existing stream, you change its placement (tags or cluster) or remove a peer from its Raft group,
-  and the stream's data is copied to the new peer as it catches up. This is manual, per stream.
+existing stream, you change its placement (tags or cluster) or remove a peer from its Raft group,
+and the stream's data is copied to the new peer as it catches up. This is manual, per stream.
 - **Upgrades** are usually a binary swap, but read the release notes: 2.12 turned on strict request
-  validation by default, and 2.14 added feature flags and rules about which versions you can
-  downgrade to after using new features.
+validation by default, and 2.14 added feature flags and rules about which versions you can
+downgrade to after using new features.
 - **What you monitor**: per consumer, `num_pending` (backlog), `num_ack_pending` against
-  `MaxAckPending`, and redelivery counts; per stream, bytes and messages against limits; Raft health
-  (`nats server report jetstream` shows lagging peers); meta-leader stability; slow-consumer
-  disconnects. The `nats` CLI and the HTTP monitoring endpoints (`/varz`, `/jsz`, `/healthz`) expose
-  all of this, and the Prometheus exporter makes it graphable.
+`MaxAckPending`, and redelivery counts; per stream, bytes and messages against limits; Raft health
+(`nats server report jetstream` shows lagging peers); meta-leader stability; slow-consumer
+disconnects. The `nats` CLI and the HTTP monitoring endpoints (`/varz`, `/jsz`, `/healthz`) expose
+all of this, and the Prometheus exporter makes it graphable.
 - **The sharp edges**: object counts (every replicated stream and durable consumer is a Raft group);
-  the `sync_interval` decision; remembering that R1 streams have no failover; and, for W4, a fleet of
-  14 leaf-node servers in warehouses that must be patched and monitored like any other server.
+the `sync_interval` decision; remembering that R1 streams have no failover; and, for W4, a fleet of
+14 leaf-node servers in warehouses that must be patched and monitored like any other server.
 
 ### SQS
 
@@ -2048,16 +2071,16 @@ time objective) is how long you can take to be working again in another region.
 ### Kafka
 
 - **MirrorMaker 2** (MM2) copies topics asynchronously from one cluster to another. Because the copy
-  is asynchronous, RPO equals replication lag — usually seconds, longer under load. The hard part is
-  consumers: **offsets in the destination cluster differ from the source**, so MM2 publishes
-  checkpoints that translate committed offsets, and each consumer group must be pointed at the
-  translated position during failover. RTO is dominated by redirecting producers and consumers, and
-  is minutes to hours depending on how much of that is automated and rehearsed.
+is asynchronous, RPO equals replication lag — usually seconds, longer under load. The hard part is
+consumers: **offsets in the destination cluster differ from the source**, so MM2 publishes
+checkpoints that translate committed offsets, and each consumer group must be pointed at the
+translated position during failover. RTO is dominated by redirecting producers and consumers, and
+is minutes to hours depending on how much of that is automated and rehearsed.
 - **Confluent Cluster Linking** (commercial) mirrors topics byte for byte, preserving offsets, which
-  removes the translation problem.
+removes the translation problem.
 - **Stretch clusters** (one cluster spanning regions) make replication synchronous, so `acks=all`
-  latency includes the inter-region round trip — 60–80 ms between US coasts. They are used only
-  between nearby regions.
+latency includes the inter-region round trip — 60–80 ms between US coasts. They are used only
+between nearby regions.
 
 ### Redpanda
 
@@ -2082,12 +2105,15 @@ W4's warehouse data into the cloud.
 SQS is regional and has **no built-in cross-region replication**. You have three options:
 
 1. **Producers write to queues in two regions**, and consumers in both regions deduplicate with
+
    idempotency keys. Highest availability, double the cost, duplicate handling required.
 2. **SNS cross-region subscriptions**: an SNS topic in `us-east-1` delivers to queues in
+
    `us-east-1` and `us-west-2`.
 3. **Cold standby**: deploy the same queues in a second region and switch producers during a
+
    disaster. Messages already in the failed region are not lost — they are delayed until that region
-   recovers, as long as recovery happens within the retention period.
+       recovers, as long as recovery happens within the retention period.
 
 ```mermaid
 flowchart LR
@@ -2197,11 +2223,11 @@ The single most useful cost question is: **what unit does this system bill by, a
 workload map onto that unit?**
 
 - **SQS** bills **per request**, where each 64 KB of payload in a request counts as one request. Send,
-  receive, delete, empty receives, and visibility changes all count. Standard queues cost $0.40 per
-  million requests; FIFO queues $0.50 per million. Data transfer between SQS and EC2 in the same region
-  is free.
+receive, delete, empty receives, and visibility changes all count. Standard queues cost $0.40 per
+million requests; FIFO queues $0.50 per million. Data transfer between SQS and EC2 in the same region
+is free.
 - **Self-run Kafka, Redpanda, and NATS** bill for **machines, disks, network transfer between AZs,
-  and people**. Most of that is fixed until you outgrow the cluster.
+and people**. Most of that is fixed until you outgrow the cluster.
 
 Prices used here (us-east-1, on-demand, rounded): `m5.2xlarge` $0.384/hour ($280 per month),
 `m5.xlarge` $0.192/hour ($140), `m5.large` $0.096/hour ($70), `i4i.2xlarge` $0.686/hour ($501), `i4i.xlarge` $0.343/hour ($250), `gp3` disk
@@ -2321,12 +2347,12 @@ unbatched (3 requests per message per queue): ten times the request cost, ≈ $3
 Reading the table:
 
 - **The three log options are within about 25% of each other**, and the gap is mostly the people line,
-  which is an estimate. At this scale, cost does not decide between Kafka and Redpanda.
+which is an estimate. At this scale, cost does not decide between Kafka and Redpanda.
 - **Cross-AZ transfer is the largest infrastructure line in every self-run column.**
 - **SQS costs about 1.8 times as much and cannot replay.** For a high-volume stream with several
-  consumers, the per-request model is the wrong unit.
+consumers, the per-request model is the wrong unit.
 - **Batching is a tenfold lever on SQS.** The unbatched figure is not hypothetical; it is what you get
-  from the default one-message-at-a-time client code.
+from the default one-message-at-a-time client code.
 
 ### Where SQS stops being cheaper: the crossover
 
@@ -2367,13 +2393,16 @@ The line that starts at about $10,800 is self-run Kafka. The shallow line starti
 one batched consumer queue; the steep one is SQS with three. Three things to read from it:
 
 1. **SQS is cheaper than you probably think at low and moderate rates** — below about 13,800 messages
+
    per second even with three consumers, if you batch. (By 73,000 messages per second the small Kafka
-   cluster would need more brokers, so the one-consumer crossover is really "well above 50,000".)
+       cluster would need more brokers, so the one-consumer crossover is really "well above 50,000".)
 2. **Fan-out is what makes SQS expensive**, because each reader multiplies the request count. On
+
    Kafka with follower fetching, extra consumer groups add almost no cross-AZ cost.
 3. **The fixed cost is mostly people.** If Riverbend's platform team already runs Kafka for other
+
    reasons, the fixed cost of one more workload is close to $751, and the three-consumer crossover
-   falls to `751 ÷ 0.778 ≈ 965` messages per second.
+       falls to `751 ÷ 0.778 ≈ 965` messages per second.
 
 ### Marginal cost versus standalone cost: the decision changes after the first workload
 
@@ -2479,10 +2508,10 @@ mindmap
 **Choose it when:**
 
 - Several independent services consume the same events, and new consumers or fixed consumers need to
-  re-read history.
+re-read history.
 - Per-key ordering matters at high throughput.
 - You will run stream processing (Flink, Kafka Streams), change data capture (Debezium), or lakehouse
-  ingestion, where Kafka is the reference integration.
+ingestion, where Kafka is the reference integration.
 - Volume is sustained in the tens of megabytes per second or more.
 - You have, or will fund, a platform team — or you will use managed Kafka.
 - You want the widest choice of vendors and the easiest exit.
@@ -2490,7 +2519,7 @@ mindmap
 **Avoid it when:**
 
 - The workload is a job queue with highly variable processing times, per-message retries, and a need
-  to scale workers to zero. (Share groups narrow this gap from 4.2 onward, but they are new.)
+to scale workers to zero. (Share groups narrow this gap from 4.2 onward, but they are new.)
 - You are a small team, volume is low, and there is no managed option — the fixed cost dominates.
 - You need request/reply between services or messaging across unreliable edge links.
 
@@ -2504,17 +2533,17 @@ data movement when scaling — followed by the cross-AZ transfer line on the AWS
 - You want the Kafka API and ecosystem with fewer components to run, and your team is small.
 - You have a tight tail-latency budget and can give it local NVMe drives and dedicated cores.
 - You need a Kafka-compatible system on-premises, at the edge, or in a constrained environment with
-  few nodes.
+few nodes.
 - You want streams written directly into Iceberg tables without a separate connector.
 
 **Avoid it when:**
 
-- You need large retention cheaply or automatic rebalancing at scale and do not want to buy the
-  enterprise license (tiered storage and continuous balancing are enterprise features).
+- You need large retention cheaply or *automatic rebalancing at scale* and do not want to buy the
+enterprise license (tiered storage and continuous balancing are enterprise features).
 - You depend on the newest Kafka features on the day they ship.
 - Your workload is storage-bound and would otherwise use RF 2 economics.
 - Your organisation needs a deep public hiring pool, or you plan to sell streaming as a service (the
-  BSL forbids it).
+BSL forbids it).
 
 **The disadvantage you will feel first:** checking every feature against the compatibility and
 licensing lists, and depending on one vendor for deep debugging.
@@ -2525,19 +2554,19 @@ licensing lists, and depending on one vendor for deep debugging.
 
 - You want service-to-service messaging, request/reply, and persistence in one small system.
 - You have edge locations — warehouses, stores, factories, vehicles — with intermittent connectivity.
-  Leaf nodes are the deciding feature.
+Leaf nodes are the deciding feature.
 - You are building a multi-tenant platform that needs hard namespace isolation (accounts).
 - You need low-latency control-plane messaging, fan-out to many subscribers, or a replicated
-  key-value store for configuration.
+key-value store for configuration.
 
 **Avoid it when:**
 
 - The workload is a high-volume analytics stream with long retention: you will hand-partition
-  streams, pay more cross-AZ transfer, and miss the Kafka ecosystem.
+streams, pay more cross-AZ transfer, and miss the Kafka ecosystem.
 - You need strict per-key ordering with high parallelism and do not want to design subject
-  partitioning.
+partitioning.
 - Data must survive correlated failures and you are not prepared to set `sync_interval: always`,
-  measure its cost, and test it.
+measure its cost, and test it.
 
 **The disadvantage you will feel first:** designing what Kafka gives you by default (partitioning,
 dead-lettering), and the per-object Raft overhead as stream and consumer counts grow.
@@ -2547,13 +2576,13 @@ dead-lettering), and the per-object Raft overhead as stream and consumer counts 
 **Choose it when:**
 
 - Each message is a task that any one worker should perform once, with retries and a dead-letter
-  queue.
+queue.
 - Load is bursty, or idle for long periods, and you want workers to scale to zero.
 - You are on AWS, especially with Lambda, and you do not want to operate brokers.
 - You are decoupling services where history is not needed, or can be rebuilt from a database through
-  an outbox.
+an outbox.
 - Volume is moderate: below roughly 10,000 messages per second per queue when you fan out to several
-  readers; more when you do not.
+readers; more when you do not.
 
 **Avoid it when:**
 
@@ -2598,18 +2627,24 @@ flowchart TD
 Each question exists for a reason you have already seen:
 
 1. **"Must a consumer re-read past messages?"** is the log-versus-queue question from Part 2. It comes
+
    first because it is the hardest property to add later.
 2. **"Can history be rebuilt from a database?"** is the way out of a replay requirement. Many teams say they need replay
+
    when what they need is the ability to reconstruct state, and an outbox table or the database itself
-   already provides that. If so, a queue may be enough.
+       already provides that. If so, a queue may be enough.
 3. **"Is each message a task for one worker?"** separates work queues from event streams. Work queues
+
    want per-message retry, dead-lettering, and unlimited workers — the queue model's strengths.
 4. **"Edge or request/reply?"** is where NATS has no real competitor among the four.
 5. **"Is there already a well-run platform?"** is the marginal-cost lesson from Part 18. It is the
+
    question most often skipped, and skipping it is how companies end up with five messaging systems.
 6. **"Do you want to operate it?"** turns the people line in Part 18 into a decision rather than an
+
    accident.
 7. **"Tight tail latency, small team, right hardware?"** is the narrow case where Redpanda's design
+
    advantages are decisive rather than marginal.
 
 ### The rule for adding a system
@@ -2635,84 +2670,82 @@ would cause the decision to be revisited.
 ### W1 `orders.created` — stays on Kafka, upgraded to 4.2
 
 - **Why:** replay is used weekly (the recommendations team re-reads 72 hours whenever it retrains),
-  per-order ordering protects seller payouts, and the marginal cost on the existing cluster is about
-  $140 per month.
+per-order ordering protects seller payouts, and the marginal cost on the existing cluster is about
+$140 per month.
 - **Changes made:** `min.insync.replicas=2` set explicitly on the topic; `broker.rack` verified on every
-  broker; follower fetching enabled; consumers moved to the KIP-848 protocol; consumer lag alerts in
-  time rather than records.
+broker; follower fetching enabled; consumers moved to the KIP-848 protocol; consumer lag alerts in
+time rather than records.
 - **Rejected:** SNS with 11 SQS FIFO queues (about $2,300 per month, no replay — the outbox could
-  rebuild events, but rebuilding weekly is a recurring cost).
+rebuild events, but rebuilding weekly is a recurring cost).
 - **Revisit when:** Riverbend ever decides to retire Kafka entirely.
 
 ### W2 `clickstream.events` — stays on Kafka, with two changes
 
 - **Why:** the log options cost about the same (Part 18), Flink's Kafka connector is the reference
-  implementation, and Kafka's RF 2 with `min.insync.replicas=1` matches the data's value.
+implementation, and Kafka's RF 2 with `min.insync.replicas=1` matches the data's value.
 - **Changes made:** follower fetching (saves about $2,100 per month); tiered storage with 6 hours on
-  local disk (cuts broker-add time from about 7.4 hours to about 3.2).
+local disk (cuts broker-add time from about 7.4 hours to about 3.2).
 - **Rejected:** Redpanda (RF 3 forced by the odd-replication rule adds 50% storage, and tiered storage
-  needs a license); SQS (about 1.8 times the cost and no replay); JetStream (manual partitioning and
-  the highest cross-AZ cost).
+needs a license); SQS (about 1.8 times the cost and no replay); JetStream (manual partitioning and
+the highest cross-AZ cost).
 - **Revisit when:** Kafka's diskless topics (KIP-1150) are production-ready. W2 tolerates hundreds of
-  milliseconds of latency, so it is the ideal workload to remove the roughly $5,700 per month cross-AZ
-  line.
+milliseconds of latency, so it is the ideal workload to remove the roughly $5,700 per month cross-AZ
+line.
 
 ### W3 `thumbnail-jobs` — moves from Redis to SQS standard
 
 - **Why:** this is a work queue in every respect — bursty, retry-heavy, no ordering, no replay, and
-  worth scaling to zero. SQS removes the failure that lost 3,100 jobs, and costs very little:
-
+worth scaling to zero. SQS removes the failure that lost 3,100 jobs, and costs very little:
   ```
   jobs per month      = 18 × 2,628,000 ≈ 47.3 million
   requests per job    ≈ 1 send + 1 receive + 1 delete (+ occasional heartbeats) ≈ 3
   cost                ≈ 47.3 million × 3 × $0.40 per million ≈ $57 per month
   ```
-
 - **Configuration:** visibility timeout 120 s with a heartbeat every 60 s; `maxReceiveCount=5`; source
-  retention 4 days and DLQ retention 14 days; long polling at 20 s; workers on Kubernetes scaled by
-  KEDA on queue depth, from 0 to 350.
+retention 4 days and DLQ retention 14 days; long polling at 20 s; workers on Kubernetes scaled by
+KEDA on queue depth, from 0 to 350.
 - **Rejected:** Kafka share groups (new, and gives nothing W3 needs that SQS lacks); a JetStream
-  work-queue stream (credible once NATS exists for W4, but SQS needs no cloud-side servers at all).
+work-queue stream (credible once NATS exists for W4, but SQS needs no cloud-side servers at all).
 - **Revisit when:** jobs need to run outside AWS.
 
 ### W4 warehouse scanning — NATS with a leaf node in each warehouse
 
 - **Why:** it is the only option that keeps scanning and shelf lookups working during a WAN outage.
-  Each leaf node stores scans locally and the central stream sources them when the link returns, so
-  the 29,760 scans from a 40-minute outage arrive automatically and in order per warehouse.
+Each leaf node stores scans locally and the central stream sources them when the link returns, so
+the 29,760 scans from a 40-minute outage arrive automatically and in order per warehouse.
 - **Configuration:**
   - One leaf node per warehouse on a small server with mirrored disks. Local stream `SCANS_WHnn` at R1
-    with file storage (a warehouse has one server, so Raft replication is not available there); the
-    mirrored disks and the scanners' own small buffer — scanners keep a scan until they receive its
-    `PubAck` — cover the gap.
+  with file storage (a warehouse has one server, so Raft replication is not available there); the
+  mirrored disks and the scanners' own small buffer — scanners keep a scan until they receive its
+  `PubAck` — cover the gap.
   - Cloud cluster of 3 servers across 3 AZs. `SCANS_ALL` at R3, one replica per AZ (`unique_tag`),
-    and `sync_interval: always`, because scans are the audit trail for inventory.
+  and `sync_interval: always`, because scans are the audit trail for inventory.
   - A Redpanda Connect bridge copies `SCANS_ALL` into a Kafka topic `warehouse.scans` for the data
-    warehouse loader, so analytics stays on the Kafka ecosystem.
+  warehouse loader, so analytics stays on the Kafka ecosystem.
 - **Rejected:** Kafka at the edge (14 clusters to operate, no request/reply); SQS (scanners cannot
-  enqueue when the link is down); an MQTT broker (considered seriously — NATS servers can also accept
-  MQTT clients, which keeps that option open for future devices).
+enqueue when the link is down); an MQTT broker (considered seriously — NATS servers can also accept
+MQTT clients, which keeps that option open for future devices).
 - **Revisit when:** the scanner fleet grows past what one leaf server per site handles, at which point
-  a three-server leaf cluster per site allows R3 locally.
+a three-server leaf cluster per site allows R3 locally.
 
 ### W5 `inventory.reservations` — a dedicated three-node Redpanda cluster, reviewed after six months
 
 - **Why:** inventory-service is event-sourced — it rebuilds its state by replaying the reservations
-  log from its last snapshot — so W5 needs a log with per-SKU ordering. It also needs a 15 ms p99.9
-  per hop. In the soak test, Redpanda met that budget at 9.4 ms with fsync on; Kafka on the same NVMe
-  hardware reached 19 ms. Inventory-service and checkout already use Kafka clients, so nothing changes
-  in application code. W5 needs no enterprise features (small volume, short retention), so the
-  community edition suffices: 3 × `i4i.2xlarge` ≈ $1,500 per month.
+log from its last snapshot — so W5 needs a log with per-SKU ordering. It also needs a 15 ms p99.9
+per hop. In the soak test, Redpanda met that budget at 9.4 ms with fsync on; Kafka on the same NVMe
+hardware reached 19 ms. Inventory-service and checkout already use Kafka clients, so nothing changes
+in application code. W5 needs no enterprise features (small volume, short retention), so the
+community edition suffices: 3 × `i4i.2xlarge` ≈ $1,500 per month.
 - **The tension, stated openly:** this makes Redpanda Riverbend's fourth messaging system. The review
-  accepted it on three conditions. First, SQS is managed and carries almost no operational load, so
-  the self-run count is really three. Second, the decision is reversible: if Redpanda disappoints,
-  W5 moves to a dedicated Kafka cluster on NVMe by changing bootstrap servers. Third, it has a fixed review date:
-  after six months the team either evaluates moving `riverbend-events` itself to Redpanda (returning to
-  one Kafka-protocol system), or moves W5 back to Kafka.
+accepted it on three conditions. First, SQS is managed and carries almost no operational load, so
+the self-run count is really three. Second, the decision is reversible: if Redpanda disappoints,
+W5 moves to a dedicated Kafka cluster on NVMe by changing bootstrap servers. Third, it has a fixed review date:
+after six months the team either evaluates moving `riverbend-events` itself to Redpanda (returning to
+one Kafka-protocol system), or moves W5 back to Kafka.
 - **Rejected:** staying on the shared cluster (the noisy-neighbour incidents); a dedicated Kafka
-  cluster on NVMe (missed the budget at p99.9, and needs separate controllers); NATS request/reply
-  (the lowest latency of all, but W5 needs a replayable log, and it would put a second messaging
-  system in the checkout path).
+cluster on NVMe (missed the budget at p99.9, and needs separate controllers); NATS request/reply
+(the lowest latency of all, but W5 needs a replayable log, and it would put a second messaging
+system in the checkout path).
 - **Revisit when:** the six-month review, or if W5 ever needs enterprise features.
 
 ### The resulting estate
@@ -2800,32 +2833,45 @@ can run indefinitely, which is often the right end state, as with Riverbend's W4
 ## Part 24 — Anti-patterns that show up in design reviews
 
 1. **Choosing by the headline benchmark.** The workload is rarely limited by peak throughput, and the
+
    benchmark was designed by someone with an interest in the result (Part 12).
 2. **A log used as a job queue for slow, variable tasks.** Head-of-line blocking and the partition
+
    ceiling turn one 40-second job into a stalled partition (Parts 10 and 11).
 3. **A queue used as an event history.** Every service gets its own SNS-fed SQS queue, and the first
+
    time a new consumer needs last month's events, there are none (Part 11).
 4. **Unexamined durability defaults.** Kafka's broker-side `min.insync.replicas=1`, JetStream's
+
    2-minute `sync_interval`, SQS's 4-day retention — each is a decision nobody made (Part 8).
 5. **One message per SQS request.** Ten times the cost of batching, for no benefit (Part 18).
 6. **A visibility timeout shorter than processing time.** Duplicate concurrent work that grows under
+
    load (Part 10).
 7. **Ignoring partial batch failures.** `SendMessageBatch` returns 200 with failures inside; core NATS
+
    publishes to stream subjects are not acknowledged (Part 8).
 8. **Pricing a workload as if it were alone, or as if the platform were free.** The marginal cost on an
+
    existing platform and the standalone cost differ by a factor of almost a hundred (Part 18).
 9. **Leaving cross-AZ transfer out of the cost model.** It is usually the largest infrastructure line
+
    for self-run clusters in AWS (Part 18).
 10. **Every team chooses its own broker.** The company ends up running five messaging systems, each
+
     understood by two people.
 11. **Tens of thousands of per-tenant topics, streams, or consumers without a scale test.** Every system
+
     here has per-object metadata cost; in JetStream every replicated object is a Raft group.
 12. **Assuming "Kafka-compatible" means "identical".** Check each feature you use (Part 4).
-13. **`auto.offset.reset=latest` on a consumer that must not miss data.** After an outage longer than
+13. `auto.offset.reset=latest` **on a consumer that must not miss data.** After an outage longer than
+
     retention, it silently skips (Part 13).
 14. **Believing a broker's exactly-once covers your database writes.** It does not; use idempotency
+
     keys (Part 9).
 15. **R1 JetStream streams, or R1/RF 1 topics, for data that matters.** One server failure makes them
+
     unavailable, and one disk failure loses them.
 
 ---
@@ -2938,7 +2984,7 @@ cross-AZ line, which does not change. Then run a fair soak test.
 These are starting points for the workloads above, not universal answers. Each setting is one this
 document has explained.
 
-**Kafka topic and clients for W1 (`orders.created`):**
+**Kafka topic and clients for W1 (**`orders.created`**):**
 
 ```properties
 # topic
@@ -2965,7 +3011,7 @@ auto.offset.reset=earliest       # never silently skip (Part 13)
 isolation.level=read_committed
 ```
 
-**Redpanda topic for W5 (`inventory.reservations`):**
+**Redpanda topic for W5 (**`inventory.reservations`**):**
 
 ```bash
 rpk topic create inventory.reservations \
@@ -2975,7 +3021,7 @@ rpk topic create inventory.reservations \
   -c write.caching=false     # keep fsync-before-ack (Part 8)
 ```
 
-**NATS JetStream for W4 (cloud cluster and stream `SCANS_ALL`).** Server configuration on each cloud
+**NATS JetStream for W4 (cloud cluster and stream** `SCANS_ALL`**).** Server configuration on each cloud
 server:
 
 ```
@@ -3022,7 +3068,7 @@ The first is 7 days of retention and a 2-minute duplicate window; the second red
 10 s, 1 min, and 5 min, then stops after the fifth delivery and publishes a max-deliveries advisory
 (Part 10).
 
-**SQS queue for W3 (`thumbnail-jobs`), in Terraform:**
+**SQS queue for W3 (**`thumbnail-jobs`**), in Terraform:**
 
 ```hcl
 resource "aws_sqs_queue" "thumbnail_jobs_dlq" {
@@ -3047,31 +3093,43 @@ resource "aws_sqs_queue" "thumbnail_jobs" {
 ## What to take away
 
 1. **These are not four brands of one product.** Kafka and Redpanda are logs, SQS is a queue, and NATS
+
    JetStream is a subject-routing fabric with a log underneath. Decide the model before the product.
 2. **Every important property follows from log versus queue**: replay, fan-out cost, ordering,
+
    consumer parallelism, and what one bad message does to the rest.
 3. **Durability is a configuration plus a placement, not a product feature.** Kafka's broker-side
+
    `min.insync.replicas` defaults to 1, JetStream flushes to disk every two minutes by default, and SQS
-   silently expires messages after 4 days by default. Redpanda's fsync-before-ack is the strongest
-   self-run default.
+       silently expires messages after 4 days by default. Redpanda's fsync-before-ack is the strongest
+       self-run default.
 4. **Exactly-once never covers your database.** Use idempotency keys in every system, and the choice of
+
    broker matters less.
 5. **Queues handle failure per message; logs block per partition.** If a workload is mostly about
+
    retries and dead letters, it wants a queue. If it is about history and order, it wants a log.
 6. **Medians are similar; tails are not.** Compare p99.9 under realistic load, control for hardware,
+
    and distrust any benchmark you did not design.
 7. **Cross-AZ transfer is usually the largest infrastructure cost of a self-run cluster in AWS.**
+
    Follower fetching removes much of it for the price of a configuration change.
 8. **SQS is cheaper than most people expect until fan-out and volume grow** — around 13,800 messages
+
    per second with three batched consumers in Riverbend's model — and batching is a tenfold lever.
 9. **Price workloads at their marginal cost on what already exists.** The same workload cost $140,
+
    $2,300, or $10,900 a month depending on that.
 10. **Redpanda's advantages are real but specific**: lower tail latency on the right hardware, fewer
+
     components, and protocol compatibility that makes it reversible. Check the license-gated features
-    and every Kafka feature you depend on.
+            and every Kafka feature you depend on.
 11. **NATS JetStream is unmatched at the edge and for request/reply**, and a poor fit for
+
     high-volume analytics streams, which it was not designed for.
 12. **The principal decision is how many systems, not which one.** Prefer a second-best fit on a
+
     system you already run well, unless the mismatch creates a correctness risk — and write down the
-    reason for every system you keep.
+            reason for every system you keep.
 

@@ -42,7 +42,7 @@ with a newline. `P` means *partial* — the line was longer than the runtime's b
 containerd) and has been split; the next entry continues it. Lines 3 and 4 above are one JSON
 object cut in half.
 
-**An agent that does not reassemble `P` entries will emit invalid JSON for every log line over
+**An agent that does not reassemble** `P` **entries will emit invalid JSON for every log line over
 16 KB**, which in practice means every large stack trace and every request body somebody
 accidentally logged. It will then fail to parse them, route them to a dead-letter path, and
 nobody will notice for months. Scenario `A-05`.
@@ -236,18 +236,18 @@ multiline:
 
 Three parameters matter more than the pattern:
 
-- **`flush_timeout`.** The agent cannot know a record is finished until the next one starts. For
-  the last record before a quiet period, it waits. Two seconds is the usual compromise: long
-  enough that a slow multi-line write is not split, short enough not to wreck the tail latency
-  budget. **This is a floor on your end-to-end latency for multiline sources** and doc 12 has to
-  account for it.
-- **`max_lines` / `max_bytes`.** Without these, one malformed line that never matches the start
-  pattern causes the agent to accumulate *the entire rest of the file* into a single record. This
-  is a genuine out-of-memory cause, not a theoretical one.
+- `flush_timeout`**.** The agent cannot know a record is finished until the next one starts. For
+the last record before a quiet period, it waits. Two seconds is the usual compromise: long
+enough that a slow multi-line write is not split, short enough not to wreck the tail latency
+budget. **This is a floor on your end-to-end latency for multiline sources** and doc 12 has to
+account for it.
+- `max_lines` **/** `max_bytes`**.** Without these, one malformed line that never matches the start
+pattern causes the agent to accumulate *the entire rest of the file* into a single record. This
+is a genuine out-of-memory cause, not a theoretical one.
 - **The interleaving caveat.** Two threads writing to the same stdout can interleave their
-  output. No reassembly rule can unpick that. The only real fix is at stage 1: **applications
-  should emit stack traces as an escaped field inside a single JSON record**, which turns a
-  forty-line problem into a non-problem. Doc 04 argues this properly.
+output. No reassembly rule can unpick that. The only real fix is at stage 1: **applications
+should emit stack traces as an escaped field inside a single JSON record**, which turns a
+forty-line problem into a non-problem. Doc 04 argues this properly.
 
 The diagnostic that catches every multiline bug is one ratio:
 
@@ -282,15 +282,18 @@ Naively: one API call per new container. With 140,000 containers and a normal ch
 control plane. The three mitigations are all required:
 
 1. **Watch, do not poll.** One `Watch` on pods filtered by `spec.nodeName` — the agent's own node
+
    — gives a streaming feed of just what it needs. 12,000 watches on a well-tuned API server is
-   fine; 12,000 pollers is not.
+     fine; 12,000 pollers is not.
 2. **Cache with negative entries.** Cache the metadata for each pod UID, and cache *failures*
+
    too, so a pod that has already been deleted is not looked up repeatedly.
 3. **Never block on enrichment.** If the API server is unavailable, ship the record with the
+
    metadata you have from the path and mark it `enrichment: partial`. Doc 07 can fill the gap
-   later from a central cache. An agent that blocks on the API server turns a control-plane
-   problem into a data-loss event — the same fail-static principle as
-   [`../MicroservicesPOF/05-service-discovery-and-the-control-plane.md`](../MicroservicesPOF/05-service-discovery-and-the-control-plane.md).
+     later from a central cache. An agent that blocks on the API server turns a control-plane
+     problem into a data-loss event — the same fail-static principle as
+     [`../MicroservicesPOF/05-service-discovery-and-the-control-plane.md`](../MicroservicesPOF/05-service-discovery-and-the-control-plane.md).
 
 There is a race you cannot fully win, `A-08`. A pod that starts and crashes in 400 ms may be gone
 from the API server before the agent looks it up. You will have its logs — the files outlive the
@@ -341,13 +344,13 @@ gets two minutes.
 Three things follow, and Lantern does all three:
 
 - **Size the buffer as a fraction of the node's disk, with a floor and a ceiling** — for example
-  `min(max(2 GB, 4% of the log volume), 20 GB)` — rather than a constant.
+`min(max(2 GB, 4% of the log volume), 20 GB)` — rather than a constant.
 - **Put it on a separate volume from the application's.** An agent that fills the node's root
-  disk has caused an outage far worse than losing logs: the kubelet begins evicting pods under
-  disk pressure, and it evicts them from a node that is now also not shipping the logs that would
-  explain why. `A-06` is the single most damaging agent failure and this is the mitigation.
+disk has caused an outage far worse than losing logs: the kubelet begins evicting pods under
+disk pressure, and it evicts them from a node that is now also not shipping the logs that would
+explain why. `A-06` is the single most damaging agent failure and this is the mitigation.
 - **Reserve headroom and stop before the disk is full**, not when it is. Stop buffering at 85% of
-  the allocated volume and start dropping, loudly.
+the allocated volume and start dropping, loudly.
 
 ### What to drop, when you must
 
@@ -407,7 +410,7 @@ Lantern p99 host, 4.1 MB/s:           0.31  cores
 Lantern max host, 40 MB/s:            3.0   cores
 ```
 
-**Set `requests` from the p50 and `limits` generously — or set no CPU limit at all** and rely on
+**Set** `requests` **from the p50 and** `limits` **generously — or set no CPU limit at all** and rely on
 `requests` plus a low priority class to keep the agent from starving the application. Leaving CPU
 limits off for the log agent is a defensible choice that many platform teams make deliberately;
 the alternative is throttling exactly when volume spikes, which is exactly when you need the
@@ -634,31 +637,23 @@ queue and everything else waits behind it. Head-of-line blocking, at stage 2.
 **Confirm it.** Per-container byte rates on that node, sorted. The offender is usually two orders
 of magnitude above the others.
 
-**Recover.** Apply a per-container rate limit to the offender through the control plane, or
+**Recover.** Apply a *per-container rate limit* to the offender through the control plane, or
 exclude it entirely while you find the owner. Both should be a config push, not a redeploy.
 
-**Prevent.** **Per-container rate limits inside the agent**, with fair scheduling across sources
-rather than a single FIFO queue. This is the stage-2 instance of the general multi-tenancy
-problem, and doc 16 covers the full picture. The default limit at Lantern is 2 MB/s per
-container, raised by exception, with the limiter dropping and counting rather than blocking.
+**Prevent.** **Per-container rate limits inside the agent**, with fair scheduling across sources  
+rather than a single FIFO queue. This is the stage-2 instance of the general multi-tenancy problem, and doc 16 covers the full picture. The default limit at Lantern is 2 MB/s per container, raised by exception, with the limiter dropping and counting rather than blocking.
 
 ### A-10 · Short-lived containers vanish before collection
 
 **What you see.** A Job that runs for 300 ms produces no logs, ever. Init containers that fail
 are invisible.
 
-**Mechanism.** Less common than feared for node agents, because log files outlive the container
-— but real when the *pod* is deleted, since the kubelet removes `/var/log/pods/<pod>` on pod
-deletion. A CronJob with `ttlSecondsAfterFinished: 0` and an agent 30 seconds behind loses
-everything.
+**Mechanism.** Less common than feared for node agents, because log files outlive the container— but real when the *pod* is deleted, since the kubelet removes `/var/log/pods/<pod>` on pod deletion. A CronJob with `ttlSecondsAfterFinished: 0` and an agent 30 seconds behind loses everything.
 
 **Confirm it.** Compare completed Jobs in the API against distinct pod UIDs seen in the log
 store over the same window.
 
-**Prevent.** Set `ttlSecondsAfterFinished` to at least 300 on Jobs. Keep the agent's lag under
-that with an alert. For genuinely critical short-lived work, have the Job write to a durable
-location itself rather than relying on collection — this is the case where the in-process
-approach is right. See [`../K8s/cronJobs`](../K8s/cronJobs/README.md) for the wider Job-lifecycle
+**Prevent.** Set `ttlSecondsAfterFinished` to at least 300 on Jobs. Keep the agent's lag under that with an alert. For genuinely critical short-lived work, have the Job write to a durable location itself rather than relying on collection — this is the case where the in-process approach is right. See [`../K8s/cronJobs`](../K8s/cronJobs/README.md) for the wider Job-lifecycle
 problem.
 
 ### A-11 · CPU throttling during the spike
@@ -669,12 +664,10 @@ problem.
 CPU-starved process shows a jagged profile, a throttled one shows a ceiling.
 
 **Confirm it.** `container_cpu_cfs_throttled_periods_total` over
-`container_cpu_cfs_periods_total` for the agent container. Anything above a few percent is
-material.
+`container_cpu_cfs_periods_total` for the agent container. Anything above a few percent is material.
 
 **Recover.** Raise or remove the limit. Effective immediately, no restart needed for a
-`limits` change on most runtimes — though the pod may be recreated depending on your Kubernetes
-version's in-place resize support.
+`limits` change on most runtimes — though the pod may be recreated depending on your Kubernetes version's in-place resize support.
 
 **Prevent.** Size from the 0.075 cores-per-MB/s figure at the host's p99 rate, not its average.
 Consider running the agent with no CPU limit and a `system-node-critical` priority class.
@@ -756,32 +749,44 @@ Alert on the agent's watch-failure counter.
 ## What to take away
 
 1. **Stage 2 runs on someone else's capacity.** Every agent decision is bounded by "this must not
+
    hurt the application", and the agent is simultaneously the thing holding the bag when
-   downstream fails. That tension is the whole design.
-2. **Track files by `(device, inode)` plus a content fingerprint, never by path.** Path tracking
+     downstream fails. That tension is the whole design.
+2. **Track files by** `(device, inode)` **plus a content fingerprint, never by path.** Path tracking
+
    loses the tail on every rotation and inode reuse resumes at an offset in the wrong file.
 3. **Copy-and-truncate rotation is lossy by construction.** No agent can fix the race inside
+
    `logrotate`. Avoid it, or measure and document the loss.
-4. **Handle CRI `P`/`F` partial tags**, or every log line over 16 KB becomes several broken
+4. **Handle CRI** `P`**/**`F` **partial tags**, or every log line over 16 KB becomes several broken
+
    records — which selects precisely for the stack traces you most need.
-5. **Watch `lines_read ÷ records_emitted`.** It is one number and it catches every multiline
+5. **Watch** `lines_read ÷ records_emitted`**.** It is one number and it catches every multiline
+
    failure in both directions: 1.0 means reassembly stopped, 50 means it is accumulating.
 6. **Never block on enrichment.** Ship with partial metadata and a flag, then backfill centrally.
+
    An agent that waits on the API server converts a control-plane problem into permanent loss.
 7. **A 64 MB memory buffer is 15 seconds on a busy host.** Memory buffers absorb jitter; only
+
    disk buffers survive outages, and disk buffers need their own volume and a hard cap at 85%.
 8. **No single buffer size fits a fleet spanning 2,200× in per-host rate.** Size as a fraction
+
    with a floor and a ceiling.
 9. **Drop by level and drop the oldest first.** Most agents default to dropping whatever arrives,
+
    which loses your rare `ERROR` at the same rate as your abundant `DEBUG`.
 10. **Parsing is 60% of the agent's CPU.** That single fact is the strongest practical argument
+
     for structured logging at the source.
 11. **Memory limits kill, CPU limits throttle** — and both fire during the volume spike the agent
+
     exists to handle. Prefer internal caps the agent enforces itself, with the Kubernetes limit
-    as a backstop that should never trigger.
+        as a backstop that should never trigger.
 12. **Advance the checkpoint only on downstream acknowledgement.** That guarantees duplicates,
+
     which you can fix with a deterministic record identity; the alternative guarantees silent
-    loss, which you cannot fix at all.
+        loss, which you cannot fix at all.
 
 Next: [03-agent-technology-choices.md](03-agent-technology-choices.md), which compares the
 agents that implement all of this and derives what each one costs at 12,000 hosts.

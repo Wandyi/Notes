@@ -29,17 +29,20 @@ This doc owns the `K-` scenarios, `K-01` to `K-08`, catalogued at the end.
 reasons to want it, and they are worth separating because they tolerate failure differently:
 
 1. **Cache locality.** `preview-cache` stores rendered thumbnails keyed by document, version and
+
    page. If every `preview-svc` pod sent each lookup to a random cache node, each node would need a
-   copy of every thumbnail and the cache would hold a twelfth as many distinct items. Hashing the
-   key to one node makes the 12 nodes act as one large cache. Losing affinity here costs *hit
-   ratio*, not correctness: a lookup that lands on the wrong node is a miss, and the miss is a
-   render.
+    copy of every thumbnail and the cache would hold a twelfth as many distinct items. Hashing the
+    key to one node makes the 12 nodes act as one large cache. Losing affinity here costs *hit
+    ratio*, not correctness: a lookup that lands on the wrong node is a miss, and the miss is a
+    render.
 2. **In-memory session state.** A backend keeps a user's session — a shopping cart, a half-filled
+
    form — in its own memory. Losing affinity here costs *correctness*: the user is logged out or
-   loses work.
+    loses work.
 3. **Sharded ownership.** Exactly one backend is allowed to own and write a given key — a
+
    partition, a lock, a document's live-editing session. Losing affinity here can cost *data
-   integrity*, because two backends may both believe they own the key.
+    integrity*, because two backends may both believe they own the key.
 
 Every kind of affinity has the same costs. It **overrides the balancing algorithm**, so load
 follows the keys instead of the capacity: a popular key makes one backend hot no matter how idle
@@ -222,7 +225,7 @@ flowchart TD
 The 1/13 above is an *average*. With one point per node, the arcs are very uneven, because 12
 random points do not divide a circle into 12 equal pieces. The arc lengths between *N* random points
 behave like *N* exponential random numbers scaled to sum to one, and the longest of them is about
-H<sub>N</sub> = 1 + 1/2 + … + 1/*N* times the average, while the shortest is about 1/*N* of the
+HN = 1 + 1/2 + … + 1/*N* times the average, while the shortest is about 1/*N* of the
 average:
 
 ```
@@ -444,13 +447,13 @@ render-svc maximum                                       576 /s
 This is a **cache stampede**. The defences are not in the load balancer:
 
 - **Request coalescing** in `preview-svc`: the first miss for a key starts a render; concurrent
-  misses for the same key wait for that render instead of starting their own (Go's
-  `golang.org/x/sync/singleflight` does exactly this within one process). One render instead of
-  1,800.
+misses for the same key wait for that render instead of starting their own (Go's
+`golang.org/x/sync/singleflight` does exactly this within one process). One render instead of
+1,800.
 - **A small local cache** in each `preview-svc` pod with a TTL of a few seconds, so a hot key is
-  served from pod memory and only one lookup per pod per TTL reaches `preview-cache`.
+served from pod memory and only one lookup per pod per TTL reaches `preview-cache`.
 - **Key replication** for known-hot keys: store the thumbnail under *R* derived keys (`…#0` to
-  `…#R−1`), which hash to *R* different nodes, and read a random one. Load per node drops by *R*.
+`…#R−1`), which hash to *R* different nodes, and read a random one. Load per node drops by *R*.
 
 ---
 
@@ -461,33 +464,37 @@ in-memory session state — and it is the form of affinity most often switched o
 deciding it is needed. There are two flavours, and the difference matters when things fail:
 
 - **Load-balancer cookie (duration-based).** The load balancer sets its own cookie naming the
-  backend, valid for a fixed duration, and routes on it. HAProxy: `cookie SRV insert`. ALB:
-  stickiness type `lb_cookie`, cookie `AWSALB`, duration 1 second to 7 days.
+backend, valid for a fixed duration, and routes on it. HAProxy: `cookie SRV insert`. ALB:
+stickiness type `lb_cookie`, cookie `AWSALB`, duration 1 second to 7 days.
 - **Application cookie.** The application sets its own session cookie, and the load balancer
-  follows it — HAProxy with `cookie JSESSIONID prefix`, or the ALB's `app_cookie` type, which
-  watches a cookie you name and issues its own `AWSALBAPP` cookie alongside. Stickiness then lasts
-  as long as the application's session, and ends when the application ends the session.
+follows it — HAProxy with `cookie JSESSIONID prefix`, or the ALB's `app_cookie` type, which
+watches a cookie you name and issues its own `AWSALBAPP` cookie alongside. Stickiness then lasts
+as long as the application's session, and ends when the application ends the session.
 
 Both make the same promise — "this client keeps reaching the same backend" — and break it in the
 same four ways, which together are `K-06`:
 
 1. **The backend dies, and the session dies with it.** The load balancer reroutes the client
+
    (HAProxy needs `option redispatch` to do so); the session data that lived only in that backend's
-   memory is gone, and the user is logged out or loses work. Stickiness did not make the state
-   durable; it only hid that it was not.
+    memory is gone, and the user is logged out or loses work. Stickiness did not make the state
+    durable; it only hid that it was not.
 2. **The backend drains, but sticky clients keep arriving.** ⚠️ In HAProxy, putting a server in
+
    `drain` state stops *new* sessions but still accepts clients whose cookie names that server —
-   by design, so their sessions can finish. A deploy that drains, waits 30 seconds and stops the
-   process cuts off every sticky user still pinned there. Use `maint` to stop sticky traffic too,
-   or make the drain wait for session expiry (doc 08, `C-04`).
+    by design, so their sessions can finish. A deploy that drains, waits 30 seconds and stops the
+    process cuts off every sticky user still pinned there. Use `maint` to stop sticky traffic too,
+    or make the drain wait for session expiry (doc 08, `C-04`).
 3. **Scale-out does not move existing clients.** New backends receive only *new* sessions; old
+
    backends keep every existing client until its cookie expires. With a one-day cookie, adding
-   capacity at 14:00 does almost nothing for the old backends' load until the next day — `A-06` in
-   [doc 14](14-aws-application-load-balancer.md) is the ALB version.
+    capacity at 14:00 does almost nothing for the old backends' load until the next day — `A-06` in
+    [doc 14](14-aws-application-load-balancer.md) is the ALB version.
 4. **One cookie can carry a whole customer.** Integration clients often share one HTTP client, and
+
    one cookie jar, across all their worker threads. If `docs-api` had stickiness enabled,
-   Halvorsen's integration would receive one cookie and send **all 6,000 requests per second** to
-   one pod:
+    Halvorsen's integration would receive one cookie and send **all 6,000 requests per second** to
+    one pod:
 
 ```
 Halvorsen through one sticky cookie:   6,000 req/s on one pod
@@ -525,9 +532,18 @@ reaches the same backend", and addresses are not users. Corporate networks put t
 behind a few network address translators, and mobile carriers put millions behind carrier-grade
 NAT.
 
-Doc 01's Halvorsen sends 6,000 requests per second from three addresses. Suppose `dc-east`'s
-HAProxy tier used `balance source` toward its 60 `docs-api` pods, and Halvorsen's traffic (all
-document pushes and status pulls, so all `docs-api` — introduced here) lands in `dc-east`:
+**The setup.** Larkspur is a document-workflow SaaS that runs two data centres, `dc-east` and
+`dc-west`, each with a layer-7 tier of 12 HAProxy nodes in front of its backend pods. Its biggest
+integration customer, **Halvorsen** (a logistics firm), pushes documents and pulls their status
+through the API at **6,000 requests per second**, but all of it leaves Halvorsen's network through
+just **three** NAT addresses, so the load balancer sees three client IPs, not thousands of users.
+Those requests are document pushes and status pulls, so they all go to `docs-api`, the main
+backend fleet. One `docs-api` pod is rated for **350 requests per second**, and `dc-east` runs
+**60 pods**. Assume Halvorsen's traffic all lands in `dc-east`, which serves 21,000 `docs-api`
+requests per second in total, Halvorsen's included.
+
+**The scenario.** Suppose `dc-east`'s HAProxy tier used `balance source` toward those 60 pods, so
+each client IP is hashed to one fixed pod:
 
 ```
 dc-east docs-api traffic                                 21,000 req/s, Halvorsen's 6,000 included
@@ -565,17 +581,22 @@ computes cache placement for itself, and each of `dc-east`'s four layer-4 nodes 
 for itself. They must all agree on five things:
 
 1. **The key bytes.** `doc:81723:v4:p1` and `doc:81723:v4:p01` are different keys. A library upgrade
+
    that changes key formatting on half the pods splits every key into two copies.
 2. **The hash function.** Two client libraries — one using MD5 `ketama`, one using MurmurHash —
+
    place the same key on different nodes.
 3. **The membership list.** During a rollout that adds `pc-13`, some pods have 13 nodes and some
+
    have 12; for the 7.7% of keys that `pc-13` takes over, the two groups disagree.
 4. **Node identity.** If one group hashes node *names* and another hashes node *IP addresses*, the
+
    rings differ entirely.
 5. **Order, for index-based schemes.** Modulo and jump hashing return a *position* in a list, so
+
    two callers with the same nodes in a different order disagree on almost everything. Ring and
-   rendezvous hashing hash node names, so order does not matter. Maglev's table depends on the
-   order backends take turns, so its implementations sort the list first.
+    rendezvous hashing hash node names, so order does not matter. Maglev's table depends on the
+    order backends take turns, so its implementations sort the list first.
 
 Disagreement is quiet. Nothing errors; the hit ratio just falls, or worse, writes and reads for the
 same key go to different nodes:
@@ -829,24 +850,33 @@ expensive work, handle hot keys explicitly and size nodes for the busiest key.
 ## What to take away
 
 1. Affinity is for state — cache locality, in-memory sessions, sharded ownership — and every form of
+
    it overrides load balancing, moves state on membership changes, and loses state on failure.
-   Remove the state from the backend wherever you can.
+    Remove the state from the backend wherever you can.
 2. Modulo hashing keeps only 1/(*N* + 1) of keys in place when a node is added, so going from 12 to
+
    13 nodes moves 92.3% of them, and one node *failing* moves 91.7%.
 3. Consistent hashing moves only about 1/(*N* + 1) — 7.7% for `preview-cache` — but that still more
+
    than doubles the miss rate (360 to 792 per second) and overloads `render-svc` at peak.
 4. Change cache membership at the trough, and check that the fleet behind the cache has not scaled
+
    down in proportion; otherwise stage the change or warm the new node first.
 5. Use 100–200 virtual nodes per physical node; with one point each, the busiest of 12 nodes owns
+
    about three times its share. Rendezvous and Maglev hashing balance well without virtual nodes.
 6. Maglev trades a little extra movement for perfectly even, constant-time lookup; jump hash is
+
    perfect but only for numbered buckets that are never removed from the middle.
 7. No hashing scheme splits a hot key. Coalesce misses, cache hot keys locally, or replicate them.
 8. Bounded loads protects cache nodes by moving requests away from their owners, which turns hits
+
    into misses; use it where a misplaced request is cheap.
 9. Sticky sessions and source-IP affinity route on a cookie or an address, not on capacity. One
+
    cookie jar or three NAT addresses can put a whole customer on one backend.
 10. Every caller that hashes must agree on key bytes, hash function, membership, node identity and
+
     (for index-based schemes) order — disagreement shows up only as a falling hit ratio or stale data.
 
 Next: [07-health-checking-and-outlier-detection.md](07-health-checking-and-outlier-detection.md),

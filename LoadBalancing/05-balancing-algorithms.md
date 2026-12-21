@@ -36,12 +36,12 @@ they experience the backend their request landed on. The real goal is:
 Three terms carry the rest of the doc, so define them now:
 
 - **In flight** (or **outstanding**): requests a backend has accepted and not yet answered. Little's
-  Law from doc 01 gives the average: arrival rate × time each request spends there.
+Law from doc 01 gives the average: arrival rate × time each request spends there.
 - **Service time**: how long one request occupies the backend, from the moment it starts being
-  worked on to the moment its response leaves.
+worked on to the moment its response leaves.
 - **Queueing**: waiting *before* service starts, because the backend's workers, threads or slots
-  are all busy. Queueing is the thing an algorithm can create or prevent; service time mostly it
-  cannot change.
+are all busy. Queueing is the thing an algorithm can create or prevent; service time mostly it
+cannot change.
 
 Start with the per-backend numbers for both fleets, because every later argument uses them.
 
@@ -283,10 +283,10 @@ The fix for `render-svc` is an algorithm that looks at backend state. Two varian
 they count different things:
 
 - **Least connections** sends new work to the backend with the fewest open *TCP connections* from
-  this balancer. At layer 4 that is all a balancer can count.
+this balancer. At layer 4 that is all a balancer can count.
 - **Least outstanding requests** (also **least request**, or **join the shortest queue**) sends
-  each *request* to the backend with the fewest requests in flight from this balancer. Only a
-  layer-7 balancer can count requests.
+each *request* to the backend with the fewest requests in flight from this balancer. Only a
+layer-7 balancer can count requests.
 
 The difference matters as soon as a proxy pools connections to its backends (doc 08). An HAProxy
 node may hold 20 idle keep-alive connections to `render-svc-17` and be using two of them; counting
@@ -337,9 +337,9 @@ The second half is worse. Local knowledge is not just weak; it is *synchronised*
 balancer sees the same event at once. The events that do this are common:
 
 - a backend is added, restarts, or is readmitted after a health-check failure — every balancer sees
-  it at zero at the same moment;
+it at zero at the same moment;
 - a backend fails a batch of requests quickly, so every balancer's count for it drops together
-  (the black hole below);
+(the black hole below);
 - every balancer receives the same shared load report, refreshed on the same schedule (`B-07`).
 
 Each balancer then makes the same, individually sensible choice, and the backend receives N times
@@ -442,12 +442,12 @@ flowchart LR
 The fixes all make the algorithm treat errors as a cost:
 
 - **Outlier detection** ejects a backend after a run of errors — Envoy's `consecutive_5xx`, HAProxy's
-  `observe layer7` with `error-limit`. Doc 07 derives that this removes the pod after a handful of
-  failed requests instead of thousands.
+`observe layer7` with `error-limit`. Doc 07 derives that this removes the pod after a handful of
+failed requests instead of thousands.
 - **Error-aware load metrics** count a failed response as if it were slow, so a failing backend
-  looks *busy* rather than idle.
+looks *busy* rather than idle.
 - On AWS, **weighted random with anomaly mitigation** lowers the weight of a target whose error
-  rate is anomalous; it exists precisely because least outstanding requests has this failure (doc 14).
+rate is anomalous; it exists precisely because least outstanding requests has this failure (doc 14).
 
 ⚠️ Making failures slow — adding a delay before returning `500` — is not a fix. It trades the black
 hole for a pod that ties up callers' connections and timeouts.
@@ -553,11 +553,13 @@ measurements fade. Finagle (Twitter's RPC library) and Linkerd's proxy use a var
 **peak EWMA**, with two twists:
 
 1. **Peak sensitivity.** If a new latency sample is *higher* than the current average, the average
+
    jumps straight to it; if lower, it decays toward it gradually. A backend that suddenly slows is
-   penalised immediately and forgiven slowly.
+    penalised immediately and forgiven slowly.
 2. **Cost = latency × (outstanding + 1).** The load estimate multiplies the EWMA latency by the
+
    number of requests in flight plus one, so a fast backend with a queue and a slow backend with
-   none are compared fairly.
+    none are compared fairly.
 
 Selection is then P2C on that cost. Work it for two `render-svc` instances that each have six
 renders in flight, one of which is CPU-throttled and running at half speed:
@@ -654,12 +656,12 @@ requests, it also suppresses the herd onto an empty backend (`B-02`), because a 
 low share even when the count is zero. Each product implements it differently:
 
 - HAProxy: `slowstart 60s` on the server line ramps the weight; it applies to dynamic algorithms
-  such as `roundrobin` and `leastconn`.
+such as `roundrobin` and `leastconn`.
 - Envoy: `slow_start_config` under `round_robin_lb_config` or `least_request_lb_config`, with a
-  window, an `aggression` curve, and a minimum weight percentage.
+window, an `aggression` curve, and a minimum weight percentage.
 - ALB: `slow_start.duration_seconds`, 30–900 s. ⚠️ On the ALB, slow start works only with round
-  robin, not with least outstanding requests or weighted random, so for `render-svc` you must choose
-  between the right algorithm and a ramp; doc 14 and `A-07` cover the trade-off.
+robin, not with least outstanding requests or weighted random, so for `render-svc` you must choose
+between the right algorithm and a ramp; doc 14 and `A-07` cover the trade-off.
 
 Without slow start you get `B-05`. Doc 07's `H-09` is the same problem seen from the health-check
 side: the readiness check said "ready" before the backend was warm.
@@ -792,7 +794,7 @@ spread at constant total load confirms it. On the ALB, check
 `show stat` shows `qcur` (queued) per server. Compare render time (measured by the instance) with
 total time (measured by the caller): the difference is queueing.
 
-**Recover.** Switch the pool to least outstanding requests (ALB attribute change takes effect
+**Recover.** Switch the pool to ***least outstanding requests*** (ALB attribute change takes effect
 without restarts; `balance leastconn` on HAProxy with a reload). ⚠️ On the ALB, this disables slow
 start for the group — make sure no scale-out is in progress, or accept `B-05` for its duration.
 
@@ -942,27 +944,36 @@ fleet-average utilisation.
 ## What to take away
 
 1. The goal of a balancing algorithm is to keep the busiest backend's queue short, not to send
+
    every backend the same number of requests.
 2. What decides whether round robin is good enough is not service-time variance in general, but
+
    whether slow requests hold the backend's scarce resource. `docs-api`'s slow requests wait on I/O
-   and round robin is fine; `render-svc`'s slow renders hold slots and round robin wastes about a
-   quarter of the fleet near peak.
+    and round robin is fine; `render-svc`'s slow renders hold slots and round robin wastes about a
+    quarter of the fleet near peak.
 3. A fleet balanced by round robin behaves like many small separate queues; an algorithm that
+
    always finds a free slot makes it behave like one large queue. At the same 69% utilisation that
-   is the difference between 12% of renders waiting and essentially none.
+    is the difference between 12% of renders waiting and essentially none.
 4. Every "least" algorithm counts only what its own balancer sent. With N balancers each sees 1/N of
+
    the information, and any event that resets everyone's view at once makes all N choose the same
-   backend.
+    backend.
 5. Least connections on long-lived connections herds onto an empty backend — a whole reconnect wave
+
    onto one `sync-gw` instance — so always pair it with slow start.
 6. A backend that fails fast looks least loaded. Under least outstanding requests a single broken
+
    `docs-api` pod takes about 27% of its site's traffic. Pair every load-aware algorithm with
-   outlier ejection or an error-aware load metric.
+    outlier ejection or an error-aware load metric.
 7. Power of two choices gets most of the benefit of looking at load while keeping the randomness
+
    that stops many balancers herding; it is the right way to consume shared or stale load reports.
 8. Weights must track real capacity. Unequal backends with equal weights, or weights left over from
+
    an old instance type, waste capacity silently until a spike finds the overloaded half.
 9. Eligible is not warm. Slow start ramps a new backend's share, and on the ALB it is only available
+
    with round robin — a real trade-off for slot-bound fleets.
 
 Next: [06-consistent-hashing-affinity-and-stateful-backends.md](06-consistent-hashing-affinity-and-stateful-backends.md),

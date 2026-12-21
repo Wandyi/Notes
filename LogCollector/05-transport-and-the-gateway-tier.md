@@ -67,13 +67,16 @@ simpler is worth a lot.
 adapters at the edge. Three reasons, in order of weight:
 
 1. **HTTP/2 flow control gives real backpressure.** This is the property that matters most and
+
    the one most protocols lack. When the gateway cannot keep up, it stops advancing the stream
-   window, and the agent's send call blocks *before* anything is dropped. Compare status-code
-   backpressure — a `503` means the data you already sent is gone and you must retry it, which is
-   how you get `T-03`. Flow control means you never sent it.
+    window, and the agent's send call blocks *before* anything is dropped. Compare status-code
+    backpressure — a `503` means the data you already sent is gone and you must retry it, which is
+    how you get `T-03`. Flow control means you never sent it.
 2. **One protocol for logs, metrics and traces**, so one authentication path, one set of
+
    connection tuning, one place to debug.
 3. **Vendor neutrality.** Every backend worth using accepts OTLP now. Changing where logs go
+
    stops being a fleet-wide change.
 
 The costs are real and worth naming: gRPC is harder to debug than newline-delimited JSON over
@@ -226,16 +229,19 @@ some pods at 400 agents, newly started pods at 5.
 Three fixes, and you want at least two of them:
 
 1. **An L7 proxy that balances requests, not connections.** Envoy, or a mesh sidecar, terminates
+
    HTTP/2 and distributes individual streams. This is the cleanest fix and it is what a service
-   mesh is for. The cost is another hop.
-2. **`MAX_CONNECTION_AGE` on the server.** gRPC's `GRPC_ARG_MAX_CONNECTION_AGE_MS` makes the
+    mesh is for. The cost is another hop.
+2. `MAX_CONNECTION_AGE` **on the server.** gRPC's `GRPC_ARG_MAX_CONNECTION_AGE_MS` makes the
+
    server send `GOAWAY` after a set lifetime, forcing a clean reconnect that gets re-balanced.
-   Set it to something like 30 minutes with a 5-minute grace, and **add jitter** — without
-   jitter, every connection established during a deploy expires in the same second, which is
-   `T-02`.
+    Set it to something like 30 minutes with a 5-minute grace, and **add jitter** — without
+    jitter, every connection established during a deploy expires in the same second, which is
+    `T-02`.
 3. **Client-side load balancing.** The agent resolves all gateway endpoints and picks among them
+
    itself. Better distribution, at the cost of every agent needing service discovery, which is a
-   new fleet-wide dependency and a new failure mode (`T-11`).
+    new fleet-wide dependency and a new failure mode (`T-11`).
 
 Lantern uses 1 and 2: Envoy in front, plus a 30-minute jittered max connection age as a backstop.
 
@@ -264,9 +270,9 @@ The mitigations are the standard ones and they are all required:
 - **Jittered reconnect with exponential backoff**: `min(30s, 100ms × 2^attempt) × uniform(0.5, 1.5)`.
 - **Slow, jittered rolling deploys** of the gateway: `maxUnavailable: 1`, with a pause.
 - **Connection draining**: `GOAWAY` with a grace period, so agents migrate before the pod stops
-  accepting.
+accepting.
 - **Jittered max connection age**, which continuously de-synchronises everything in normal
-  operation so a deploy is not the only time connections move.
+operation so a deploy is not the only time connections move.
 
 ### Idle timeouts kill streams mid-batch
 
@@ -412,13 +418,13 @@ certificate means the renewal path is exercised once a year, which means it does
 Four practices, all cheap:
 
 - **Short lifetimes, automatic renewal.** A 24-hour certificate renewed at 12 hours means the
-  renewal path runs twice a day and breaks loudly the first time it fails, on one agent, not on
-  all of them.
+renewal path runs twice a day and breaks loudly the first time it fails, on one agent, not on
+all of them.
 - **Alert on the minimum remaining lifetime across the fleet**, not the average.
 - **Stagger issuance** so expiry times are spread, never clustered.
 - **A break-glass path** — a separate long-lived credential, stored offline, that lets you restore
-  ingest while fixing the certificate authority. Test it quarterly. The reason this matters more
-  here than elsewhere: when ingest is down you also cannot see the logs that would tell you why.
+ingest while fixing the certificate authority. Test it quarterly. The reason this matters more
+here than elsewhere: when ingest is down you also cannot see the logs that would tell you why.
 
 ---
 
@@ -453,8 +459,8 @@ a key will use it — the ability to rotate a key without shipping a new applica
 retransmission, no sequence numbers. A dropped datagram is simply gone. `T-12`. Use TCP
 (RFC 5424 with octet counting) wherever the device supports it; where it does not, size the
 receive buffers generously (`net.core.rmem_max`), keep the adapter pool's CPU headroom high
-because UDP drops happen in the kernel when the socket buffer fills, and **monitor
-`netstat -su` receive errors** — that counter is the only evidence you will ever get.
+because UDP drops happen in the kernel when the socket buffer fills, and **monitor**
+`netstat -su` **receive errors** — that counter is the only evidence you will ever get.
 
 ---
 
@@ -501,8 +507,7 @@ and continuous jittered connection recycling so a deploy is not a special event.
 
 ### T-03 · Retry storm after a brief outage
 
-**What you see.** The gateway recovers from a 30-second problem and is immediately overwhelmed
-by a much larger problem lasting several minutes.
+**What you see.** The gateway recovers from a 30-second problem and is immediately overwhelmed by a much larger problem lasting several minutes.
 
 **Mechanism.** 12,000 agents buffered during the outage and now all flush at once. Each agent's
 backlog is small; the aggregate is not:
@@ -562,10 +567,10 @@ Sixty-five thousand dollars a month to send data to a machine in the same city.
 **Confirm it.** Cloud cost explorer, filtered to inter-AZ transfer, and the gateway service's
 topology configuration.
 
-**Recover.** Enable topology-aware routing so agents prefer a gateway in their own zone.
+**Recover.** Enable **topology-aware routing** so agents prefer a gateway in their own zone.
 
 **Prevent.** Topology-aware routing from day one, and compress harder on any hop that must cross
-a zone. Note the tension with availability: zone-local routing means a zone's gateway failure
+a zone. Note the tension with availability: ++zone-local routing++ means a zone's gateway failure
 strands that zone's agents, so keep cross-zone as a fallback rather than forbidding it. Agents
 buffer, so a brief failover is absorbed.
 
@@ -671,32 +676,44 @@ it.
 ## What to take away
 
 1. **A gateway exists for trust, not throughput.** Server-side tenant assignment, central quotas
+
    and redaction before durability, and decoupling 12,000 agents from your broker topology. If
-   you have a few hundred agents and one tenant, skip it.
+    you have a few hundred agents and one tenant, skip it.
 2. **Prefer a protocol with real backpressure.** HTTP/2 flow control means the sender blocks
+
    before data is lost; status-code backpressure means the data is already gone and must be
-   retried, which is how retry storms start.
+    retried, which is how retry storms start.
 3. **Batching's binding constraint is latency on quiet hosts, not overhead on busy ones.** A
+
    1,000-record batch takes 28 seconds to fill on the median host. Use a short timer as the
-   primary control and size as a safety valve.
+    primary control and size as a safety valve.
 4. **The majority of hosts get the worst compression, and that is correct** — they contribute a
+
    negligible share of the bytes.
 5. **Compress lightly within a zone, heavily across one.** Twenty-five cores of zstd saves
+
    $34,000 a month the moment a hop crosses an availability zone.
 6. **Long-lived gRPC connections do not balance.** Use L7 balancing plus a jittered maximum
+
    connection age; without the jitter you have simply scheduled a reconnect storm.
 7. **Never acknowledge before the durable write.** The acknowledgement chain has to reach Kafka
+
    or your at-least-once guarantee has a silent hole in the middle.
 8. **Rate-limit recovery, not just steady state.** An agent flushing a backlog must not exceed
+
    about 1.5× normal, or 12,000 agents recovering together become a worse outage than the one
-   they are recovering from.
+    they are recovering from.
 9. **Rejecting load makes recovery faster than timing out does**, because a rejected client backs
+
    off and a timing-out client retries.
 10. **Certificate expiry is one of the few failures that is 100% and simultaneous.** Short
+
     lifetimes exercise the renewal path constantly; long ones guarantee it is broken when needed.
 11. **The public mobile endpoint is a hostile-input system**, not a log receiver. Separate tenant
+
     space, hard limits, no trust in any client-supplied field, and rotatable keys.
 12. **UDP syslog is lossy and nothing fixes it.** Use TCP where you can, and where you cannot,
+
     publish the loss rate so nobody builds an analysis on an assumption of completeness.
 
 Next: [06-the-buffering-tier.md](06-the-buffering-tier.md), which is the durable queue everything

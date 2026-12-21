@@ -3,9 +3,9 @@
 Most engineers meet an Auto Scaling group through its three numbers — minimum, desired, maximum —
 and through the scaling policy that moves the middle one. That picture is accurate and badly
 incomplete. Between "desired capacity went from 9 to 27" and "27 instances are serving traffic"
-the group does a great deal of work you did not write: it chooses subnets, picks instance types,
+the group does a great deal of work you did not write: it ++chooses subnets, picks instance types,
 runs your lifecycle hooks, registers instances with target groups, decides which instances are
-unhealthy and kills them, rebalances zones behind your back, and, when capacity comes down,
+unhealthy and kills them, rebalances zones behind your back++, and, when capacity comes down,
 chooses which of your instances to terminate. Every one of those decisions has a default, and
 several of the defaults are wrong for a service like Riverbend's `catalog-search`.
 
@@ -423,8 +423,8 @@ and it removes nearly three minutes from every scale-out.
 
 ### When not to use a warm pool
 
-If your instances become useful in under a minute — a stateless Go service with a small binary,
-for example — a warm pool saves very little and adds a second place where stale configuration can
+If your instances become useful in under a minute — **a stateless Go service with a small binary,
+for example** — a warm pool saves very little and adds a second place where stale configuration can
 live (`E-08`). At the time of writing, AWS also does not support warm pools on groups that use a
 mixed instances policy or launch Spot Instances; check the current documentation if that matters
 to you, because it is the kind of restriction that gets lifted. Riverbend's `catalog-search` is
@@ -632,8 +632,8 @@ t = 5:45   grace period ends at 0:45 + 5:00
 t = 6:15   (the app would have been ready now: 0:45 + 1:30 + 4:00)
 ```
 
-The instance is killed **30 seconds** before it would have become ready. Its replacement follows
-the same path. On a normal day boot is a little faster and the race is won; on a day when S3 is
+The instance is killed **30 seconds** before it would have become ready. Its replacement follows  
+the same path. On a normal day boot is a little faster and the race i s won; on a day when S3 is  
 slow or the index has grown, every new instance loses it, and the group never adds capacity.
 
 **Confirm it.**
@@ -889,35 +889,35 @@ with a pool of one.
 1. An ASG is a reconciliation loop that converges on desired capacity continuously. It counts
 
    instances that are booting or waiting in hooks, it undoes manual fixes, and every input —
-    policy, schedule, operator, health replacement — is equally authoritative.
+     policy, schedule, operator, health replacement — is equally authoritative.
 2. Pin launch template versions by number and change them only through an instance refresh with
 
    automatic rollback. `$Latest` means anyone who creates a version is deploying to production.
 3. Target-group registration happens when an instance enters `InService`. Without a launch hook,
 
    that is long before a slow-starting application is ready, which is what makes short grace
-    periods destroy new capacity (`E-01`). A hook completed by the application's own readiness
-    check makes `InService` mean "ready".
+     periods destroy new capacity (`E-01`). A hook completed by the application's own readiness
+     check makes `InService` mean "ready".
 4. Keep lifecycle-hook heartbeat timeouts short (about twice the worst measured ready time) and
 
    send heartbeats while working; the 3,600-second default hides a stuck launch for an hour.
 5. A warm pool removes the slowest term in a slow-starting service's launch. For `catalog-search`
 
    it saves 2 minutes 55 seconds per scale-out for at most about $1,170 a month — less than four
-    running instances. It is not worth it for services that start in under a minute.
+     running instances. It is not worth it for services that start in under a minute.
 6. Use the instance maintenance policy (`MinHealthyPercentage 100`, `MaxHealthyPercentage` > 100)
 
    so refreshes and replacements launch before they terminate, and keep refreshes out of the peak
-    window.
+     window.
 7. For Spot, the number of capacity pools you spread across controls how much of the fleet one
 
    reclaim takes. `price-capacity-optimized` across many types and all zones, with Capacity
-    Rebalancing and an On-Demand base for work that must finish.
+     Rebalancing and an On-Demand base for work that must finish.
 8. Suspending `ReplaceUnhealthy` is the most useful emergency action an ASG offers — and
 
    suspensions persist silently. Put "resume processes" in the incident-close checklist and alarm
-    on suspensions older than a day.
+     on suspensions older than a day.
 9. The activity history is the ASG's truth. Failed launches, health replacements and rebalances
 
    all appear there and almost nowhere else; alarm on the gap between desired and in-service
-    capacity, not only on the instances themselves.
+     capacity, not only on the instances themselves.

@@ -6,29 +6,33 @@ applied.
 
 Two ideas run through this doc.
 
-> **`--wait` only waits for the kinds it has code for.** Everything else it applies and declares
+> `--wait` **only waits for the kinds it has code for.** Everything else it applies and declares
 > success on. A release that installs only custom resources completes instantly and tells you
 > nothing about whether the thing works.
 
-> **`helm rollback` restores Kubernetes objects and nothing else.** Not your database, not your
+> `helm rollback` **restores Kubernetes objects and nothing else.** Not your database, not your
 > CRDs, not the side effects of your hooks, not the image that has been garbage-collected from the
 > registry. Every incident where rollback made things worse is a case of expecting it to restore
 > something outside that boundary.
+
+
 
 ## `install` and `upgrade` are different code paths
 
 They look like variations of one command and they are not, and three behaviours differ in ways
 that matter.
 
-| | `helm install` | `helm upgrade` |
-|---|---|---|
-| Existing objects | **Refuses** if an object exists without matching ownership metadata (`R-07`) | Adopts and patches objects the current release owns |
-| Change computation | Creates everything | Three-way merge against the previous revision's manifest |
-| Deletions | Nothing to delete | **Deletes** objects present in the old manifest and absent from the new one |
-| Failure state | Release left in `failed` at revision 1, with objects possibly created | Release left `failed`, previous revision still `superseded` |
-| Hooks run | `pre-install`, `post-install` | `pre-upgrade`, `post-upgrade` |
 
-The practical consequence is that **`helm upgrade --install` is what you should always run**, in CI
+|                    | `helm install`                                                               | `helm upgrade`                                                              |
+| ------------------ | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Existing objects   | **Refuses** if an object exists without matching ownership metadata (`R-07`) | Adopts and patches objects the current release owns                         |
+| Change computation | Creates everything                                                           | Three-way merge against the previous revision's manifest                    |
+| Deletions          | Nothing to delete                                                            | **Deletes** objects present in the old manifest and absent from the new one |
+| Failure state      | Release left in `failed` at revision 1, with objects possibly created        | Release left `failed`, previous revision still `superseded`                 |
+| Hooks run          | `pre-install`, `post-install`                                                | `pre-upgrade`, `post-upgrade`                                               |
+
+
+The practical consequence is that `helm upgrade --install` **is what you should always run**, in CI
 and by hand. It installs if absent and upgrades if present, which makes your deploy command
 idempotent and identical in every environment. There is essentially no reason to run bare
 `helm install` in automation.
@@ -45,18 +49,20 @@ fresh install is.
 This is the highest-value paragraph in the doc. `--wait` polls resources until they report ready,
 and **it has readiness logic only for a specific list of kinds**:
 
-| Kind | Ready means |
-|---|---|
-| `Pod` | Phase is `Running` and all containers ready — or phase is `Succeeded` |
-| `Deployment` | `status.updatedReplicas` and `status.readyReplicas` meet the spec, accounting for the rollout strategy |
-| `StatefulSet` | Updated and ready replicas meet the spec, respecting `partition` in a partitioned update |
-| `DaemonSet` | `numberReady` equals `desiredNumberScheduled` and `updatedNumberScheduled` matches |
-| `ReplicaSet`, `ReplicationController` | Ready replicas meet the spec |
-| `PersistentVolumeClaim` | Phase is `Bound` |
-| `Service` | A `LoadBalancer` has an ingress address; other types are immediately ready |
-| `Job` | **Only with `--wait-for-jobs`.** Otherwise a Job is ready as soon as it is created |
-| `CustomResourceDefinition` | The `Established` condition is true |
-| **Anything else, including every custom resource** | **Ready the instant the API server accepts it** |
+
+| Kind                                               | Ready means                                                                                            |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `Pod`                                              | Phase is `Running` and all containers ready — or phase is `Succeeded`                                  |
+| `Deployment`                                       | `status.updatedReplicas` and `status.readyReplicas` meet the spec, accounting for the rollout strategy |
+| `StatefulSet`                                      | Updated and ready replicas meet the spec, respecting `partition` in a partitioned update               |
+| `DaemonSet`                                        | `numberReady` equals `desiredNumberScheduled` and `updatedNumberScheduled` matches                     |
+| `ReplicaSet`, `ReplicationController`              | Ready replicas meet the spec                                                                           |
+| `PersistentVolumeClaim`                            | Phase is `Bound`                                                                                       |
+| `Service`                                          | A `LoadBalancer` has an ingress address; other types are immediately ready                             |
+| `Job`                                              | **Only with** `--wait-for-jobs`**.** Otherwise a Job is ready as soon as it is created                 |
+| `CustomResourceDefinition`                         | The `Established` condition is true                                                                    |
+| **Anything else, including every custom resource** | **Ready the instant the API server accepts it**                                                        |
+
 
 Read that last row again. `Prometheus`, `Certificate`, `ExternalSecret`, `Kafka`, `Rollout`,
 `Cluster`, `IngressRoute`, `VirtualService` — every CR your platform is built on — is "ready" to
@@ -77,73 +83,48 @@ you asked it was not the question you meant.
 **The workarounds, in order of robustness:**
 
 1. **Let a controller that understands readiness do the waiting.** Flux's `HelmRelease` uses
-   `kstatus` conventions and supports `spec.healthChecks`, so it can genuinely wait for a CR with
+  `kstatus` conventions and supports `spec.healthChecks`, so it can genuinely wait for a CR with
    a `Ready` condition. Argo CD has per-resource health assessments including Lua scripts for
    custom kinds. If you want CR readiness, **this is a reason to run Helm under a GitOps
    controller rather than from CI** — and one of the better reasons. Doc 11.
-2. **Add a `post-install`/`post-upgrade` hook Job that blocks on the real condition.** A Job
-   running `kubectl wait --for=condition=Ready certificate/checkout-api-tls --timeout=120s`.
+2. **Add a** `post-install`**/**`post-upgrade` **hook Job that blocks on the real condition.** A Job
+  running `kubectl wait --for=condition=Ready certificate/checkout-api-tls --timeout=120s`.
    Hooks *are* waited for, so this converts an unwaitable thing into a waitable one:
-   ```yaml
-   apiVersion: batch/v1
-   kind: Job
-   metadata:
-     name: {{ include "checkout-api.fullname" . }}-await-certs
-     annotations:
-       "helm.sh/hook": post-install,post-upgrade
-       "helm.sh/hook-weight": "5"
-       "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
-   spec:
-     backoffLimit: 0
-     template:
-       spec:
-         serviceAccountName: {{ include "checkout-api.fullname" . }}-await
-         restartPolicy: Never
-         containers:
-           - name: wait
-             image: registry.riverbend.internal/kubectl:1.29
-             command:
-               - kubectl
-               - wait
-               - --for=condition=Ready
-               - certificate/{{ include "checkout-api.fullname" . }}-tls
-               - --timeout=120s
-   ```
    ⚠️ This needs its own ServiceAccount with `get`/`list`/`watch` on that kind, and it makes your
    deploy depend on a container image and RBAC. Worth it for a release whose whole purpose is the
    CR; not worth it as a general pattern.
 3. **Verify after deploying, outside Helm.** A CI step after `helm upgrade` that asserts the
-   post-conditions. Least elegant, most transparent, and easiest to debug — which is often the
+  post-conditions. Least elegant, most transparent, and easiest to debug — which is often the
    right trade in a deploy pipeline.
 
-**Do not add `--wait` and assume it means "verified".** `--wait` means "the kinds Helm understands
+**Do not add** `--wait` **and assume it means "verified".** `--wait` means "the kinds Helm understands
 reached the state Helm checks for". That is a useful guarantee and a narrow one.
 
 ## `--atomic`, `--timeout`, `--force`, `--cleanup-on-fail`
 
 Four flags that interact, and the interactions are where people get hurt.
 
-**`--timeout` (default `5m0s`) is a *total* budget for the whole operation**, not per resource. It
+`--timeout` **(default** `5m0s`**) is a *total* budget for the whole operation**, not per resource. It
 covers hooks, apply, and the `--wait`. A release with a two-minute migration hook and a slow
 rolling update can exceed five minutes without anything being wrong. Riverbend uses `8m` for
 service releases and `20m` for anything with a data migration.
 
-**`--wait` makes Helm block until readiness.** On its own, a timeout leaves the release `failed`
+`--wait` **makes Helm block until readiness.** On its own, a timeout leaves the release `failed`
 with the new objects applied — a *half-applied, unrolled-back* state. That is the honest default:
 Helm told you it failed, and the cluster is in whatever state the partial rollout reached.
 
-**`--atomic` implies `--wait` and adds "roll back on any failure".** So the failure states become
+`--atomic` **implies** `--wait` **and adds "roll back on any failure".** So the failure states become
 clean: either the upgrade succeeded, or it was rolled back. That is genuinely valuable and it is
 the right default for most releases.
 
-⚠️ **But `--atomic` has three costs that are not obvious.**
+⚠️ **But** `--atomic` **has three costs that are not obvious.**
 
 *First, the rollback can also time out.* If the upgrade timed out because the cluster cannot
 schedule the new pods, the rollback needs to schedule the *old* pods, which may also fail — and now
 you are in `pending-rollback`, which is worse than where you started. This is `CS-4`, and it
 happened to Gateline ninety seconds before a ticket sale opened.
 
-*Second, it converts a successful upgrade into a rollback if a `post-upgrade` hook fails.* The
+*Second, it converts a successful upgrade into a rollback if a* `post-upgrade` *hook fails.* The
 application deployed fine; a smoke test was flaky; Helm rolled back a working deploy. `H-07`.
 
 *Third, rollback restores objects and not side effects.* If the `pre-upgrade` migration ran and
@@ -152,12 +133,12 @@ is a property of your migration discipline, not of Helm. This is the single most
 reason about before enabling `--atomic` on a release with migrations, and doc 06 is about making it
 safe.
 
-**`--cleanup-on-fail`** deletes resources that this upgrade *created* if the upgrade fails. Without
+`--cleanup-on-fail` deletes resources that this upgrade *created* if the upgrade fails. Without
 it, a failed upgrade that created three new objects leaves them behind, and the next attempt hits
 `R-07` on them. With `--atomic` you mostly do not need it, because the rollback handles it, but on
 a non-atomic upgrade it is worth having.
 
-**`--force`** does not mean "try harder". It means **replace instead of patch**: Helm issues a
+`--force` does not mean "try harder". It means **replace instead of patch**: Helm issues a
 `PUT` of the whole object rather than a merge patch, and for some kinds it deletes and recreates.
 That gets you past an immutable-field error by destroying the object — which for a Service means a
 new `clusterIP` and broken connections, and for a Deployment means every pod terminated at once
@@ -182,11 +163,11 @@ helm upgrade "$REL" "$CHART" \
 
 Two of those are underused and worth calling out.
 
-**`--wait-for-jobs`** makes `--wait` actually wait for Jobs in the manifest to complete. Without
+`--wait-for-jobs` makes `--wait` actually wait for Jobs in the manifest to complete. Without
 it, a Job in your templates (not a hook — an ordinary Job) is "ready" when created, so a release
 whose purpose is to run a job reports success before the job starts.
 
-**`--description`** sets the text that appears in `helm history`. Putting the CI pipeline URL there
+`--description` sets the text that appears in `helm history`. Putting the CI pipeline URL there
 means that six weeks later, when you are looking at `helm history` during an incident, every
 revision links to the pipeline that created it. This costs one flag and repays itself the first
 time you use it:
@@ -197,6 +178,8 @@ REVISION  UPDATED                   STATUS      CHART               DESCRIPTION
 46        Wed Sep 24 11:02:55 2026  superseded  checkout-api-4.11.2 https://ci.riverbend.internal/p/8903
 47        Mon Sep 29 16:44:01 2026  deployed    checkout-api-4.11.3 https://ci.riverbend.internal/p/8977
 ```
+
+
 
 ## Rollback's five blind spots
 
@@ -209,20 +192,20 @@ Objects created since are deleted; objects deleted since are recreated.
 **Does not restore, and this is the whole list:**
 
 1. **Your database.** A `pre-upgrade` migration that added a column, dropped a column, or
-   backfilled a table is not undone. The old code now runs against the new schema. Doc 06.
+  backfilled a table is not undone. The old code now runs against the new schema. Doc 06.
 2. **CRDs.** Anything in `crds/` is untouched by rollback, as it is by upgrade. If revision 47
-   somehow updated a CRD (only possible if the CRD is in `templates/`), rollback reverts it — and
+  somehow updated a CRD (only possible if the CRD is in `templates/`), rollback reverts it — and
    reverting a CRD schema while resources exist that use the new fields is its own incident. Doc
    07, `C-06`.
 3. **Hook side effects.** A `post-upgrade` hook that sent a webhook, invalidated a cache,
-   registered a service, or published a message has already done it. Rollback runs `pre-rollback`
+  registered a service, or published a message has already done it. Rollback runs `pre-rollback`
    and `post-rollback` hooks — which are a *different set of hooks*, and if you have not written
    them, nothing compensates.
-4. **Anything with `helm.sh/resource-policy: keep`.** Deliberately excluded from Helm's
-   management of deletions, so an object added in revision 47 with that annotation survives the
+4. **Anything with** `helm.sh/resource-policy: keep`**.** Deliberately excluded from Helm's
+  management of deletions, so an object added in revision 47 with that annotation survives the
    rollback.
 5. **The image.** Revision 46's manifest references `:2026.09.14`. If your registry's retention
-   policy garbage-collected it — or if somebody rebuilt and overwrote a mutable tag — the rollback
+  policy garbage-collected it — or if somebody rebuilt and overwrote a mutable tag — the rollback
    produces pods in `ImagePullBackOff`. ⚠️ This is the most common way a rollback fails outright,
    and it is entirely preventable: **immutable tags plus a retention policy longer than your
    rollback window.** Riverbend keeps images for 90 days and `--history-max 5`, so the window is
@@ -234,6 +217,8 @@ repository — and it means a rollback does not pick up a chart fix you just mad
 new chart with the old values, that is an upgrade, not a rollback.
 
 ## The `U-` failure catalogue
+
+
 
 ### U-01 · The upgrade hangs
 
@@ -253,13 +238,15 @@ kubectl -n checkout get events --sort-by=.lastTimestamp | tail -30
 
 The events are usually decisive, and the five things they usually say:
 
-| Event | Meaning |
-|---|---|
-| `FailedScheduling: 0/380 nodes are available: 24 Insufficient cpu` | No capacity. The cluster autoscaler may fix it; `--timeout` may expire first |
-| `Failed to pull image ... not found` | Bad tag. Will never succeed |
-| `Readiness probe failed: HTTP probe failed with statuscode: 503` | The app started and is not healthy |
-| `CrashLoopBackOff` with no events | Look at `kubectl logs --previous` |
-| Nothing at all, pods `Running` and ready | Helm is waiting on something *other* than this workload — a PVC, a LoadBalancer Service, or a hook |
+
+| Event                                                              | Meaning                                                                                            |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `FailedScheduling: 0/380 nodes are available: 24 Insufficient cpu` | No capacity. The cluster autoscaler may fix it; `--timeout` may expire first                       |
+| `Failed to pull image ... not found`                               | Bad tag. Will never succeed                                                                        |
+| `Readiness probe failed: HTTP probe failed with statuscode: 503`   | The app started and is not healthy                                                                 |
+| `CrashLoopBackOff` with no events                                  | Look at `kubectl logs --previous`                                                                  |
+| Nothing at all, pods `Running` and ready                           | Helm is waiting on something *other* than this workload — a PVC, a LoadBalancer Service, or a hook |
+
 
 For that last case, find what is not ready across the whole release:
 
@@ -311,9 +298,9 @@ kubectl -n checkout get deploy checkout-api -o jsonpath=\
 ```
 
 - `Progressing=True ReplicaSetUpdated` — it is working. Wait, then `helm upgrade` again with a
-  longer `--timeout` to record success.
+longer `--timeout` to record success.
 - `Progressing=False ProgressDeadlineExceeded` — it will not finish. Roll back:
-  `helm rollback checkout-api -n checkout --wait --timeout 8m`.
+`helm rollback checkout-api -n checkout --wait --timeout 8m`.
 - Under `--atomic`, Helm already attempted the rollback. Check whether it succeeded.
 
 **Prevent.** Set `--timeout` from the probe-and-surge arithmetic above, and set the Deployment's
@@ -340,9 +327,9 @@ kubectl -n checkout logs job/checkout-api-smoke-test
 where it is not are worth naming:
 
 - **A release with non-reversible hooks** (a forward-only migration). Here `--atomic` creates
-  old-code-against-new-schema, and you want `--wait` without `--atomic` so a human decides. Doc 06.
+old-code-against-new-schema, and you want `--wait` without `--atomic` so a human decides. Doc 06.
 - **A release under a hard deadline** where a failed rollback is worse than a half-applied
-  upgrade — Gateline's pre-sale window, `CS-4`.
+upgrade — Gateline's pre-sale window, `CS-4`.
 
 And make `post-upgrade` hooks not flaky: `backoffLimit: 2` on a smoke-test Job so a single
 transient failure retries rather than triggering a fleet rollback.
@@ -381,7 +368,7 @@ deploy. If you have both kinds, the long one belongs in a separate release or as
 
 **What you see.** `helm upgrade --install` fails with that message on a release that exists.
 
-**Mechanism.** Every revision is `failed` (or all are `pending-*`), so there is no `deployed`
+**Mechanism.** Every revision is `failed` (or all are `pending-`*), so there is no `deployed`
 revision to upgrade from. Most commonly: the very first install failed.
 
 **Confirm it.**
@@ -427,14 +414,16 @@ field is immutable
 
 **Mechanism.** Some fields cannot be changed after creation. The ones that catch people:
 
-| Kind | Immutable field | Typical cause |
-|---|---|---|
-| `Deployment`, `ReplicaSet`, `DaemonSet` | `spec.selector` | A label helper changed; a chart version bumped `helm.sh/chart` *into* the selector (`T-08`) |
-| `StatefulSet` | Everything except `replicas`, `template`, `updateStrategy`, `persistentVolumeClaimRetentionPolicy`, `ordinals`, `minReadySeconds` | Adding a volume claim template; changing `serviceName` |
-| `Service` | `spec.clusterIP`; `spec.type` transitions in some directions | Switching `ClusterIP` to `LoadBalancer` or back |
-| `Job` | `spec.template`, `spec.selector`, `spec.completions` | Re-running a Job with a changed image — the reason hook Jobs need `before-hook-creation` |
-| `PersistentVolumeClaim` | Everything except `resources.requests.storage`, and that only **upward** with an expandable StorageClass | Trying to shrink a volume |
-| `CustomResourceDefinition` | `spec.names.kind`, `spec.group`, `scope` | Renaming a CRD |
+
+| Kind                                    | Immutable field                                                                                                                   | Typical cause                                                                               |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `Deployment`, `ReplicaSet`, `DaemonSet` | `spec.selector`                                                                                                                   | A label helper changed; a chart version bumped `helm.sh/chart` *into* the selector (`T-08`) |
+| `StatefulSet`                           | Everything except `replicas`, `template`, `updateStrategy`, `persistentVolumeClaimRetentionPolicy`, `ordinals`, `minReadySeconds` | Adding a volume claim template; changing `serviceName`                                      |
+| `Service`                               | `spec.clusterIP`; `spec.type` transitions in some directions                                                                      | Switching `ClusterIP` to `LoadBalancer` or back                                             |
+| `Job`                                   | `spec.template`, `spec.selector`, `spec.completions`                                                                              | Re-running a Job with a changed image — the reason hook Jobs need `before-hook-creation`    |
+| `PersistentVolumeClaim`                 | Everything except `resources.requests.storage`, and that only **upward** with an expandable StorageClass                          | Trying to shrink a volume                                                                   |
+| `CustomResourceDefinition`              | `spec.names.kind`, `spec.group`, `scope`                                                                                          | Renaming a CRD                                                                              |
+
 
 **Confirm it.** See exactly what differs:
 
@@ -474,7 +463,7 @@ For a `Service`, there is no orphan option and deleting it changes the `clusterI
 ClusterIP service in front of live traffic, plan a maintenance window or create a new Service and
 migrate.
 
-**(c) `--force`.** Replaces rather than patches, and for a Deployment that means a delete and
+**(c)** `--force`**.** Replaces rather than patches, and for a Deployment that means a delete and
 recreate with no `--cascade=orphan`, so every pod goes at once. ⚠️ **This is a full outage of the
 service for the duration of the new rollout.** It is the right answer approximately never for a
 production Deployment, and it is the answer people reach for first because it is one flag.
@@ -533,7 +522,7 @@ Error: UPGRADE FAILED: another operation (install/upgrade/rollback) is in progre
 
 and `helm history` shows the latest revision as `pending-upgrade`.
 
-**Mechanism.** Helm writes a `pending-*` release record *before* doing the work and updates it to
+**Mechanism.** Helm writes a `pending-`* release record *before* doing the work and updates it to
 `deployed` or `failed` after. If the Helm process dies in between — `Ctrl-C`, a CI job timeout, a
 killed runner pod, a laptop closing — the record stays `pending-upgrade` forever. There is no lease
 and no timeout; nothing ever cleans it up.
@@ -552,8 +541,8 @@ kubectl get secret -n checkout -l 'owner=helm,name=checkout-api' \
   -o custom-columns='NAME:.metadata.name,STATUS:.metadata.labels.status,MODIFIED:.metadata.labels.modifiedAt'
 ```
 
-Convert `modifiedAt` (a Unix timestamp) to an age. **If it is older than your longest `--timeout`
-plus a margin, no process is working and it is safe to proceed.** If it is two minutes old, wait —
+Convert `modifiedAt` (a Unix timestamp) to an age. **If it is older than your longest** `--timeout`
+**plus a margin, no process is working and it is safe to proceed.** If it is two minutes old, wait —
 you may be about to collide with a live deploy.
 
 Then check your CI: is a pipeline for this release running right now? This is the check people skip
@@ -561,7 +550,7 @@ and it is the one that prevents making things worse.
 
 **Recover.** In order of preference:
 
-**(a) `helm rollback` to the last `deployed` revision.** This is the supported path, it works in
+**(a)** `helm rollback` **to the last** `deployed` **revision.** This is the supported path, it works in
 most cases, and it leaves clean state:
 
 ```bash
@@ -599,15 +588,17 @@ third choice, not your first.
 
 **Prevent.** Four things, and the first two matter most:
 
-1. **Never `Ctrl-C` a `helm upgrade`.** Let it time out. A timeout writes `failed`, which is
-   recoverable; an interrupt writes nothing, which is not.
-2. **Set the CI job timeout to be longer than `--timeout` plus a margin.** If the job is killed at
-   10 minutes and Helm's timeout is 8 minutes plus a 3-minute rollback, the job kills Helm mid-
+1. **Never** `Ctrl-C` **a** `helm upgrade`**.** Let it time out. A timeout writes `failed`, which is
+  recoverable; an interrupt writes nothing, which is not.
+2. **Set the CI job timeout to be longer than** `--timeout` **plus a margin.** If the job is killed at
+  10 minutes and Helm's timeout is 8 minutes plus a 3-minute rollback, the job kills Helm mid-
    rollback. At Riverbend the rule is `job_timeout >= helm_timeout × 2 + 2m`.
 3. **Serialise deploys per release.** A CI concurrency group keyed on `release+namespace` prevents
-   two pipelines from racing, which is the other way you reach this state (`U-15`).
-4. **Alert on `pending-*` older than 15 minutes** — doc 16, `I-03`. This state does not resolve
-   itself, so the only question is whether you find it or your next deploy does.
+  two pipelines from racing, which is the other way you reach this state (`U-15`).
+4. **Alert on** `pending-`* **older than 15 minutes** — doc 16, `I-03`. This state does not resolve
+  itself, so the only question is whether you find it or your next deploy does.
+
+
 
 ### U-10 · `--force` caused an outage
 
@@ -624,6 +615,8 @@ outage. Grep for it:
 ```bash
 grep -rn 'helm upgrade.*--force' . --include='*.sh' --include='*.yaml' --include='*.yml'
 ```
+
+
 
 ### U-11 · Objects left behind by a failed upgrade
 
@@ -656,8 +649,7 @@ rather than after the rollback half-completes.
 
 ### U-13 · Rollback to a revision whose chart is incompatible with the cluster
 
-**What you see.** A rollback failing with `no matches for kind "PodDisruptionBudget" in version
-"policy/v1beta1"`.
+**What you see.** A rollback failing with `no matches for kind "PodDisruptionBudget" in version "policy/v1beta1"`.
 
 **Mechanism.** Rollback replays the manifest stored in the old revision — including its API
 versions. If the cluster has been upgraded since and removed that API version, the stored manifest
@@ -677,16 +669,16 @@ and all its resources still there; a namespace still existing.
 
 **Mechanism.** Five categories `helm uninstall` deliberately does not delete:
 
-1. **Anything annotated `helm.sh/resource-policy: keep`.** By design — it is how a chart protects a
-   PVC or a generated Secret. The object becomes an orphan with no owner. ⚠️ It also then blocks a
+1. **Anything annotated** `helm.sh/resource-policy: keep`**.** By design — it is how a chart protects a
+  PVC or a generated Secret. The object becomes an orphan with no owner. ⚠️ It also then blocks a
    reinstall with `R-07`.
-2. **PVCs created from a StatefulSet's `volumeClaimTemplates`.** These are not in the manifest —
-   the StatefulSet controller creates them — so Helm never knew about them. Kubernetes 1.27+ has
+2. **PVCs created from a StatefulSet's** `volumeClaimTemplates`**.** These are not in the manifest —
+  the StatefulSet controller creates them — so Helm never knew about them. Kubernetes 1.27+ has
    `persistentVolumeClaimRetentionPolicy` on the StatefulSet, which is the actual fix.
-3. **Everything in `crds/`.** By design (doc 07).
+3. **Everything in** `crds/`**.** By design (doc 07).
 4. **Hook resources whose delete policy did not cover the case.** Doc 06, `H-05`.
 5. **The namespace.** Helm never deletes a namespace, even one it created with
-   `--create-namespace`.
+  `--create-namespace`.
 
 **Confirm it.** Before uninstalling, know what will survive:
 
@@ -717,7 +709,7 @@ people assume.
 **What you see.** A release in `pending-upgrade`; or objects flapping between two versions; or a
 revision whose manifest is a mixture.
 
-**Mechanism.** Helm has no locking beyond the `pending-*` flag, and that flag is written at the
+**Mechanism.** Helm has no locking beyond the `pending-`* flag, and that flag is written at the
 *start* of the operation — so two processes starting within the same moment can both read
 `deployed`, both write `pending-upgrade`, and both proceed. The second one to finish wins, and the
 intermediate state is undefined.
@@ -739,7 +731,7 @@ Two revisions seconds apart, from two different pipeline URLs (which you have be
 **Prevent.** Serialise, at whichever layer you have:
 
 - **CI concurrency groups**, keyed on release and namespace, with "cancel in progress" *off* —
-  cancelling a running deploy is how you get `U-09`:
+cancelling a running deploy is how you get `U-09`:
   ```yaml
   # GitHub Actions
   concurrency:
@@ -747,39 +739,42 @@ Two revisions seconds apart, from two different pipeline URLs (which you have be
     cancel-in-progress: false
   ```
 - **One deployer per release.** If a GitOps controller owns a release, humans do not run
-  `helm upgrade` against it. Doc 11 argues this should be a hard rule with RBAC behind it, not a
-  convention.
+`helm upgrade` against it. Doc 11 argues this should be a hard rule with RBAC behind it, not a
+convention.
+
+
 
 ## What to take away
 
-1. **Always `helm upgrade --install`.** It is idempotent, identical across environments, and makes
-   `helm install` unnecessary in automation.
-2. **`--wait` waits only for the kinds it has code for.** Custom resources are "ready" the instant
-   they are stored, so a CR-only release succeeds instantly and verifies nothing. Use a GitOps
+1. **Always** `helm upgrade --install`**.** It is idempotent, identical across environments, and makes
+  `helm install` unnecessary in automation.
+2. `--wait` **waits only for the kinds it has code for.** Custom resources are "ready" the instant
+  they are stored, so a CR-only release succeeds instantly and verifies nothing. Use a GitOps
    controller's health checks, a blocking hook, or a post-deploy assertion — but do not read
    `--wait` as "verified".
-3. **`--wait-for-jobs` is needed for ordinary Jobs in your manifest**, not just hooks. Without it,
-   a release whose purpose is to run a job reports success before the job starts.
-4. **`--atomic` is the right default and has three costs**: the rollback can also fail, a flaky
-   `post-upgrade` hook rolls back a working deploy, and it cannot undo side effects — so with
+3. `--wait-for-jobs` **is needed for ordinary Jobs in your manifest**, not just hooks. Without it,
+  a release whose purpose is to run a job reports success before the job starts.
+4. `--atomic` **is the right default and has three costs**: the rollback can also fail, a flaky
+  `post-upgrade` hook rolls back a working deploy, and it cannot undo side effects — so with
    forward-only migrations it produces old code against a new schema.
-5. **`--timeout` is a total budget.** Derive it from probe delays times rollout batches, not from
-   the 5-minute default, and set the CI job timeout to at least twice it plus a margin.
-6. **`--force` means replace, which for a Deployment means an outage.** Remove it from your
-   runbooks; `kubectl delete --cascade=orphan` followed by a normal upgrade does the same job with
+5. `--timeout` **is a total budget.** Derive it from probe delays times rollout batches, not from
+  the 5-minute default, and set the CI job timeout to at least twice it plus a margin.
+6. `--force` **means replace, which for a Deployment means an outage.** Remove it from your
+  runbooks; `kubectl delete --cascade=orphan` followed by a normal upgrade does the same job with
    no downtime.
 7. **Rollback restores Kubernetes objects and five things it does not**: your database, CRDs, hook
-   side effects, `resource-policy: keep` objects, and images that have been garbage-collected.
+  side effects, `resource-policy: keep` objects, and images that have been garbage-collected.
    Immutable tags plus a registry retention window longer than `--history-max` removes the last one
    entirely.
-8. **`pending-upgrade` is a flag with no owner and no expiry**, so Helm cannot tell a live
-   operation from a dead one and has to refuse. Never `Ctrl-C` an upgrade; let it time out, because
+8. `pending-upgrade` **is a flag with no owner and no expiry**, so Helm cannot tell a live
+  operation from a dead one and has to refuse. Never `Ctrl-C` an upgrade; let it time out, because
    a timeout is recoverable and an interrupt is not.
 9. **Immutable-field failures are prevented by selector discipline and caught by an upgrade test.**
-   Install the old chart version, then upgrade to the new one, in a throwaway cluster — the single
+  Install the old chart version, then upgrade to the new one, in a throwaway cluster — the single
    highest-value test in doc 14, and almost nobody runs it.
 10. **A Kubernetes upgrade invalidates older rollback targets**, because stored manifests reference
-    API versions the cluster may have removed. Deploy every release forward shortly after a
+  API versions the cluster may have removed. Deploy every release forward shortly after a
     control-plane upgrade so rollback stays a valid answer.
 11. **Serialise deploys per release.** Helm's pending flag is not a lock; a CI concurrency group is,
-    and "cancel in progress" must be off.
+  and "cancel in progress" must be off.
+

@@ -138,13 +138,13 @@ called **TIME_WAIT** for a fixed period. TIME_WAIT exists for two reasons:
 1. **The final ACK might be lost.** If it is, the passive closer retransmits its FIN, and the
 
    active closer must still recognise the connection to ACK it again. Without TIME_WAIT it would
-    reply with RST, and the passive closer would report an error for a connection that closed
-    correctly.
+     reply with RST, and the passive closer would report an error for a connection that closed
+     correctly.
 2. **Old packets might still be in the network.** If a new connection reused exactly the same
 
    addresses and ports immediately, a delayed packet from the old connection could be accepted as
-    data in the new one. TIME_WAIT keeps the tuple (defined next) reserved until any stragglers have
-    died.
+     data in the new one. TIME_WAIT keeps the tuple (defined next) reserved until any stragglers have
+     died.
 
 The TCP standard sets TIME_WAIT at twice the "maximum segment lifetime". **Linux hard-codes it at
 60 seconds**; it is a compile-time constant, not a sysctl.
@@ -252,14 +252,14 @@ Three conclusions follow:
 1. **Half a gigabyte is small.** A 32 GB HAProxy node is nowhere near memory-bound at 10,400
 
    connections. Memory becomes the limit only when connections are artificially held open — the
-    slow-client attack in doc 04 (`P-04`) — or when **buffers fill because clients read slowly.**
+     slow-client attack in doc 04 (`P-04`) — or when **buffers fill because clients read slowly.**
 2. **TLS dominates.** 416 of the 494 MB is TLS state. An idle TLS connection costs more than ten
 
    times as much as the kernel socket underneath it (40 KB against 3.5 KB).
 3. **A layer-4 node's per-flow cost is tiny by comparison.** A connection-table entry in an L4
 
    balancer is a few hundred bytes at most, not 43.5 KB, which is one reason doc 01's four L4 nodes
-    can sit in front of twelve HAProxy nodes. Doc 03 derives the L4 table's size.
+     can sit in front of twelve HAProxy nodes. Doc 03 derives the L4 table's size.
 
 The server side — a `search-svc` pod, for example — holds a kernel socket for each connection from
 HAProxy, and nothing else from this list unless it also terminates TLS.
@@ -461,9 +461,9 @@ your proxy uses it when you configure source addresses.
 1. **Reuse connections.** Keep-alive pools to backends replace hundreds of new connections per
 
    second with a few dozen long-lived ones. Assuming a 30 ms mean `search-svc` latency (introduced
-    here), each HAProxy node needs only `333 × 0.03 ≈ 10` connections in use at once. Doc 08 covers
-    pooling; doc 01 explains why Larkspur could not do this at first (a backend that leaked memory on
-    long connections).
+     here), each HAProxy node needs only `333 × 0.03 ≈ 10` connections in use at once. Doc 08 covers
+     pooling; doc 01 explains why Larkspur could not do this at first (a backend that leaked memory on
+     long connections).
 2. **Spread across more destinations.** Address the 40 pods directly instead of one VIP:
 
    `40 × 470 ≈ 18,800` connections per second of headroom.
@@ -483,11 +483,95 @@ it for all outgoing connections. For a proxy talking to backends inside one data
 generally safe and removes most of the TIME_WAIT pressure, but it requires timestamps to be enabled
 on both ends.
 
+#### What the three values mean
+
+| Value | Meaning | When to use it |
+|---|---|---|
+| `0` | Off. A TIME_WAIT port stays unusable for the full 60 s | very conservative setups |
+| `1` | Reuse a TIME_WAIT port for **any new outgoing** connection, if timestamps prove it is safe | proxies and clients opening many short connections to one backend |
+| `2` | As `1`, but **only for loopback** (`127.0.0.1`, `::1`) connections. **The default** on recent kernels (since roughly 4.19/5.x) | the safe default; helps sidecars |
+
+Check it with `sysctl net.ipv4.tcp_tw_reuse`. ⚠️ **Larkspur's HAProxy →** `10.40.0.20:8080` **traffic is
+not loopback, so the default** `2` **does nothing for it.** Fix 5 means setting it to `1`.
+
+#### What reuse changes
+
+```
+ Without reuse — HAProxy node → 10.40.0.20:8080 (one VIP)
+ t=0s    connect() from :40001 ─ request ─ HAProxy closes first ─► :40001 in TIME_WAIT
+ t=0.1s  connect() from :40002 ─ ...                            ─► :40002 in TIME_WAIT
+   ...
+ t=56s   all 28,232 ports in TIME_WAIT
+ t=56s   connect() ──► ✗ EADDRNOTAVAIL      (port 40001 frees only at t=60s)
+
+ With tcp_tw_reuse = 1
+ t=56s   connect() → no free port, but :40001 is in TIME_WAIT toward the SAME
+         destination and its last packet was > 1 s ago
+         → new SYN timestamp (TSval) > last timestamp on the old connection?  ✅
+         → reuse :40001 immediately
+```
+
+A TIME_WAIT entry becomes reusable about a second after its last packet, so the ceiling moves from
+`28,232 ÷ 60 s ≈ 470/s` toward `28,232 ÷ 1 s`.
+
+#### Why timestamps make it safe
+
+TIME_WAIT exists so a delayed packet from the old connection cannot be mistaken for data on a new
+connection with the same four-tuple. TCP timestamps (RFC 7323) tell the two apart instead:
+
+```
+ old connection (port 40001)            new connection (same port, reused)
+   last packet TSval = 1000               SYN TSval = 2050
+   ┌─ a late duplicate from the old connection arrives: TSval = 998
+   └─► receiver: "998 < what this connection has seen" → PAWS drops it ✅
+       (Protection Against Wrapped Sequences)
+```
+
+That is why both ends need `net.ipv4.tcp_timestamps = 1` (the Linux default), and why reuse applies
+only to the side that called `connect()` — exactly the side where TIME_WAIT is dangerous.
+
+#### Why the default is loopback-only
+
+```
+ LOOPBACK  (app ⇄ sidecar on 127.0.0.1)          REAL NETWORK
+ ┌──────────── same host ─────────────┐          host A ── switches / NAT / LB / firewall ── host B
+ │ envoy ──► 127.0.0.1:8080 ──► app   │
+ │ • same kernel, same clock          │          • middleboxes may strip or rewrite timestamps
+ │ • no NAT, no reordering, no delay  │          • packets can be delayed or reordered in transit
+ │ • timestamps guaranteed            │          • the peer might not send timestamps at all
+ │ → reuse is always safe             │          → usually safe, but the kernel cannot prove it
+ └────────────────────────────────────┘
+```
+
+Loopback carries the heaviest connection churn on modern hosts (sidecars, local agents, health
+checks to `localhost`) and is the one case where reuse is provably safe, so it is on by default.
+Across a real network, safety depends on things the kernel cannot see, so `1` is an explicit opt-in.
+
 `net.ipv4.tcp_tw_recycle` was a more aggressive option that remembered the last timestamp *per
 remote host* and dropped any SYN with an older one. Clients behind NAT — many machines, one IP
 address, unrelated timestamp clocks — had their connections silently dropped. It was **removed in
 Linux 4.12**. ⚠️ Any runbook that tells you to set it is from before 2017; on a modern kernel the
 sysctl does not exist.
+
+```
+ tcp_tw_recycle (server side): "remember the last timestamp PER REMOTE IP;
+                                drop any SYN with an older one"
+
+   laptop-1 (TS clock at 5,000,000) ─┐
+                                     ├─ NAT 203.0.113.7 ─► server: 203.0.113.7 last TS = 5,000,000
+   laptop-2 (TS clock at   800,000) ─┘
+                                        laptop-2 SYN TS=800,000 < 5,000,000 → silently DROPPED ✗
+```
+
+| | `tcp_tw_reuse` | `tcp_tw_recycle` (removed) |
+|---|---|---|
+| Side | outgoing (client) | incoming (server) |
+| Timestamp compared | per **connection** (same four-tuple) | per **remote IP** |
+| NAT | unaffected | broken: many hosts share one IP but have unrelated clocks |
+| Status | supported, default `2` | removed in Linux 4.12 (2017) |
+
+It got worse after Linux 4.10 randomised each connection's timestamp offset: from then on, even a
+single host on its own IP could fail the per-IP check.
 
 ⚠️ Do not "solve" TIME_WAIT by closing with RST (setting `SO_LINGER` with a zero timeout, or
 HAProxy's `option nolinger`). It does avoid TIME_WAIT, by discarding exactly the protections
@@ -508,8 +592,8 @@ application calls `accept()`, the kernel holds the connection in one of two queu
 2. **The accept queue** holds *fully established* connections waiting for the application to call
 
    `accept()`. Its size is the `backlog` argument the application passed to `listen()`, capped by
-    `net.core.somaxconn` (default **4096** since Linux 5.4; it was 128 before that, and old values
-    survive in many base images and container defaults).
+     `net.core.somaxconn` (default **4096** since Linux 5.4; it was 128 before that, and old values
+     survive in many base images and container defaults).
 
 ```mermaid
 flowchart LR
@@ -889,19 +973,19 @@ customer's side.
 1. **A connection is state in tables, not a wire.** The client, the server, every NAT and every
 
    Linux host running conntrack each hold an entry, keyed by the five-tuple, with its own size and
-    lifetime. Ask which table is involved before tuning anything.
+     lifetime. Ask which table is involved before tuning anything.
 2. **The five-tuple has only one free field between a fixed client and a fixed service: the source
 
    port.** That caps connections from one source IP to one destination at the size of the ephemeral
-    range — 28,232 by default on Linux.
+     range — 28,232 by default on Linux.
 3. **TIME_WAIT lasts 60 seconds on Linux and is held by whoever closes first.** On a server it costs
 
    a little memory; on a proxy connecting to one backend address it consumes ports, capping new
-    connections at about 470 per second.
+     connections at about 470 per second.
 4. **Larkspur's HAProxy → `search-svc` VIP ran at 333 new connections per second (71% of the
 
    range) and 500 on Monday peak (106%).** The fixes, best first, are connection pooling, more
-    destination addresses, a wider port range, more source addresses, and `tcp_tw_reuse = 1`.
+     destination addresses, a wider port range, more source addresses, and `tcp_tw_reuse = 1`.
 5. `tcp_tw_recycle` **was removed in Linux 4.12 and** `tcp_fin_timeout` **does not shorten TIME_WAIT.**
 
    Runbooks that use either are wrong.
@@ -917,7 +1001,7 @@ customer's side.
 9. **Keep SYN cookies on, and never block ICMP "fragmentation needed".** The first protects
 
    half-open state from floods; the second is what makes path MTU discovery work, and blocking it
-    produces connections where small things work and large things hang.
+     produces connections where small things work and large things hang.
 10. **Direct server return is asymmetric routing by design.** Any stateful device on only one of
 
     its two paths will drop its packets.

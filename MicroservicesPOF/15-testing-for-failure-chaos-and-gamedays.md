@@ -26,13 +26,16 @@ sound reckless and makes it easy to dismiss. The actual discipline is narrower a
 scientific, and stating it properly is what gets it approved:
 
 1. **Define steady state** as a measurable output of the system, not an internal property.
+
    "Checkout success rate above 99.9% with p99 under 2 s" — not "all pods running."
 2. **Hypothesise that steady state continues** through a specific fault. Write it down.
+
    "If `promotions-service` returns errors for 100% of requests, checkout success rate will
-   remain above 99.9% and p99 will not exceed 2.2 s."
+    remain above 99.9% and p99 will not exceed 2.2 s."
 3. **Inject the fault**, with the smallest blast radius that can produce a valid result.
 4. **Measure.** Did steady state hold?
 5. **If it did not, you have found a real defect** before a customer did. That is the deliverable
+
    — not the injection.
 
 The difference between this and a stunt is step 2. An experiment with a written hypothesis
@@ -69,7 +72,7 @@ For every outbound dependency, an automated test that asserts behaviour when the
 - returns 500
 - returns 429
 - times out (a server that accepts and never responds — this is the important one, and it is
-  different from an error)
+different from an error)
 - returns malformed data
 - is slow but successful (`R-14`)
 - refuses the connection
@@ -167,15 +170,15 @@ clients.
 The controls that make it responsible:
 
 - **Start with one instance, one cell, or a small traffic percentage.** If you have cells (doc
-  13), this is straightforward: run the experiment in one cell. That is one of the strongest
-  arguments for cells.
+13), this is straightforward: run the experiment in one cell. That is one of the strongest
+arguments for cells.
 - **Business hours, with the owning team watching.** Not at night to "minimise impact" — at the
-  moment you have the most people able to respond. Minimising impact is the blast radius
-  control's job.
+moment you have the most people able to respond. Minimising impact is the blast radius
+control's job.
 - **An abort condition and a tested abort.** Automated abort if the steady-state metric degrades
-  past a threshold.
+past a threshold.
 - **Announced.** Everyone who could be paged knows it is happening, and the experiment is
-  annotated on dashboards.
+annotated on dashboards.
 - **A written hypothesis**, so the result means something.
 
 Start with the read path, where a failure is recoverable by a retry, before touching the write
@@ -271,8 +274,10 @@ After (same week)
 Two rules that determine whether people are willing to do it again:
 
 1. **Blameless.** The purpose is to find gaps in the system and the process, not in the people.
+
    If someone did not know how to do something, that is a documentation or training finding.
 2. **Stop at the time limit even if unresolved.** An unresolved game day is a *better* result
+
    than a resolved one, because it found more. Running over erodes willingness to participate.
 
 Start with a tabletop version — no injection, just "here is the alert, what do you do?" — which
@@ -321,32 +326,44 @@ before. The ones that find the most, in most organisations, are: the control-pla
 ## What to take away
 
 1. **Resilience mechanisms only execute during failures, which makes them the least-tested code
+
    you own, running at the worst moment.** Untested resilience is not resilience.
 2. **An experiment needs a written hypothesis, a steady-state metric, an abort condition, and a
+
    tested abort mechanism.** That is what separates chaos engineering from a stunt, and it is
-   what gets it approved.
+    what gets it approved.
 3. **Level 0 first: verify you could observe the failure.** Injecting faults into a system you
+
    cannot observe produces confusion, not information.
 4. **Injecting a *hang* is more valuable than injecting an error**, because a hang is the failure
+
    mode your error-triggered mechanisms do not detect.
 5. **The load test that matters measures three numbers**: peak goodput, collapse point, and
+
    recovery point. The gap between the last two — Riverbend's is 4.4× — tells you how far you
-   must reduce load during an incident, and it is a number that belongs on the runbook.
+    must reduce load during an incident, and it is a number that belongs on the runbook.
 6. **Measure your rollback time with a stopwatch.** Every on-call engineer should know it and
+
    almost nobody does.
 7. **Production injection with a bounded blast radius finds what staging cannot** — traffic mix,
+
    data volume, cache state, and the long tail of clients. Cells make this straightforward, which
-   is one of the better arguments for cells.
+    is one of the better arguments for cells.
 8. **Run experiments during business hours with the team watching.** Minimising impact is the
+
    blast radius control's job, not the clock's.
 9. **Continuous low-rate injection prevents regression.** Resilience that is verified once rots;
+
    the 0.1%-through-the-fallback pattern is this principle at its smallest.
 10. **Game days test the humans, the runbooks, and the tooling** — the things fault injection
+
     cannot. Blameless, time-boxed, and stop at the limit even if unresolved, because an
-    unresolved game day found more.
+      unresolved game day found more.
 11. **Start with a tabletop.** It finds most of the runbook and ownership gaps at zero risk and
+
     builds the willingness to do the real thing.
 12. **The four experiments that find the most in most organisations**: block the control plane,
+
     hang a dependency, flush the cache, and time a rollback.
 
 Next: the case studies. [16-case-ecommerce-riverbend.md](16-case-ecommerce-riverbend.md) takes

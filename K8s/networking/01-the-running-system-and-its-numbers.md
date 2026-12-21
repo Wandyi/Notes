@@ -27,13 +27,16 @@ Copperline is a good teacher for multi-cluster Kubernetes networking because it 
 business reasons, every kind of cross-cluster traffic:
 
 1. **Two identical clusters in one region**, splitting US traffic, so that a bad upgrade or a broken
+
    control plane takes out half of the US instead of all of it. Traffic between them is normally
-   zero and suddenly enormous during failover.
+    zero and suddenly enormous during failover.
 2. **A separate region for the EU**, because European customers' personal data must be stored and
+
    processed in the EU (data residency under GDPR). Some traffic may cross regions; some must never.
 3. **A separate, locked-down cluster for payments**, because everything that touches card payments
+
    falls under the PCI DSS security standard, and the fewer machines in scope, the cheaper and
-   safer the audit. Every order in every region calls into it.
+    safer the audit. Every order in every region calls into it.
 
 Copperline runs about **210 microservices** written by about 40 teams, on Amazon EKS (Kubernetes
 1.34), with an Istio service mesh across all clusters.
@@ -52,15 +55,15 @@ Copperline runs about **210 microservices** written by about 40 teams, on Amazon
 Read the last two network columns carefully, because doc 09 is built on them:
 
 - **Node addresses are unique per cluster.** Each cluster's VPC has its own `/16` from the `10.x`
-  range, so a node in `use1-prod-a` (`10.10.x.x`) can be routed to from a node in `use1-pci`
-  (`10.40.x.x`).
+range, so a node in `use1-prod-a` (`10.10.x.x`) can be routed to from a node in `use1-pci`
+(`10.40.x.x`).
 - **Pod addresses are the same range in every cluster.** All four use `100.64.0.0/16` — a range
-  reserved for carrier-grade NAT that is never routed on the internet — as a *secondary* VPC range
-  dedicated to pods. Copperline chose this so that pod addresses would never run short and never
-  have to be coordinated between teams that build clusters. The cost is that a pod address means
-  nothing outside its own cluster: `100.64.37.12` exists in all four. Pods in different clusters
-  therefore cannot talk to each other directly; they go through **east-west gateways**, which sit
-  on node addresses. Doc 09 explains the trade-off; doc 11 explains the gateways.
+reserved for ++carrier-grade NAT that is never routed on the internet++ — as a *secondary* VPC range
+dedicated to pods. Copperline chose this so that pod addresses would never run short and never
+have to be coordinated between teams that build clusters. The cost is that a pod address means
+nothing outside its own cluster: `100.64.37.12` exists in all four. Pods in different clusters
+therefore cannot talk to each other directly; they go through **east-west gateways**, which sit
+on node addresses. Doc 09 explains the trade-off; doc 11 explains the gateways.
 
 ### The dataplane in each cluster
 
@@ -84,23 +87,23 @@ All four clusters run **Istio 1.28** as one mesh, in the configuration Istio cal
 **multi-primary, multi-network**:
 
 - **Multi-primary**: each cluster has its own control plane (`istiod`, three replicas, one per
-  zone). Each istiod watches its own cluster's API server *and* the API servers of the other three,
-  using credentials stored as "remote secrets". So every istiod knows about every endpoint in the
-  mesh.
+zone). Each istiod watches its own cluster's API server *and* the API servers of the other three,
+using credentials stored as "remote secrets". So every istiod knows about every endpoint in the
+mesh.
 - **Multi-network**: Istio is told that the four clusters are on four different networks
-  (`net-use1-prod-a`, `net-use1-prod-b`, `net-euw1-prod-a`, `net-use1-pci`), because pod
-  addresses overlap. When a sidecar sends a request to an endpoint on another network, it sends it
-  to that network's **east-west gateway** instead of to the pod address.
+(`net-use1-prod-a`, `net-use1-prod-b`, `net-euw1-prod-a`, `net-use1-pci`), because pod
+addresses overlap. When a sidecar sends a request to an endpoint on another network, it sends it
+to that network's **east-west gateway** instead of to the pod address.
 - **One trust domain**, `copperline.internal`. A single offline **root certificate authority** (in
-  AWS Private CA) signs one **intermediate CA** per cluster; each istiod uses its intermediate to
-  sign workload certificates that last **24 hours**. Because all four chain to the same root, a
-  sidecar in any cluster accepts a certificate from any other. Doc 11 covers what happens when
-  this chain is rotated.
+AWS Private CA) signs one **intermediate CA** per cluster; each istiod uses its intermediate to
+sign workload certificates that last **24 hours**. Because all four chain to the same root, a
+sidecar in any cluster accepts a certificate from any other. Doc 11 covers what happens when
+this chain is rotated.
 - **Sidecars**, not ambient mode. Every application pod has an Envoy sidecar.
 - **DNS proxying is on**: the sidecar answers DNS queries for mesh service names itself, so a
-  name like `payments-api.payments.svc.cluster.local` resolves in `euw1-prod-a` even though no
-  Service of that name exists there. Doc 10 explains why, and what breaks for pods without a
-  sidecar.
+name like `payments-api.payments.svc.cluster.local` resolves in `euw1-prod-a` even though no
+Service of that name exists there. Doc 10 explains why, and what breaks for pods without a
+sidecar.
 
 ### How the clusters are connected
 
@@ -176,19 +179,19 @@ flowchart TB
 ```
 
 - **Route 53 geolocation routing** sends requests from EU countries to `euw1-prod-a`. This is the
-  first line of data residency: an EU customer's request starts in the EU. (Geolocation, not
-  latency-based routing, because a customer in Lisbon might be closer to a US region on some days,
-  and that must not matter.)
+first line of data residency: an EU customer's request starts in the EU. (Geolocation, not
+latency-based routing, because a customer in Lisbon might be closer to a US region on some days,
+and that must not matter.)
 - Everyone else gets a **weighted** record set that splits **50/50** between the two US clusters'
-  load balancers. Each record has a **Route 53 health check** every **10 seconds** that needs
-  **3 failures** to mark it unhealthy, and the records have a **60-second TTL**.
+load balancers. Each record has a **Route 53 health check** every **10 seconds** that needs
+**3 failures** to mark it unhealthy, and the records have a **60-second TTL**.
 - Each cluster has an **internet-facing Application Load Balancer**, created by the AWS Load
-  Balancer Controller, with **IP targets** — the ALB sends traffic straight to the
-  `istio-ingressgateway` pods' addresses, not to nodes. (This works because the `100.64` pod range
-  is a secondary range of the cluster's own VPC, so the ALB, inside the same VPC, can route to it.
-  Nothing outside that VPC can.)
+Balancer Controller, with **IP targets** — the ALB sends traffic straight to the
+`istio-ingressgateway` pods' addresses, not to nodes. (This works because the `100.64` pod range
+is a secondary range of the cluster's own VPC, so the ALB, inside the same VPC, can route to it.
+Nothing outside that VPC can.)
 - The **Istio ingress gateway** (24 pods in each US cluster, 16 in EU) routes by host and path to
-  the services.
+the services.
 
 So at the US peak, each US cluster's front door receives:
 
@@ -232,8 +235,8 @@ be.
 ### How big each general cluster is
 
 At the US peak, each US cluster runs about **9,600 pods** that need a pod address (application pods
-plus the few system pods that are not on the host network). They run on **150 `m6i.4xlarge`
-nodes**:
+plus the few system pods that are not on the host network). They run on **150** `m6i.4xlarge`
+**nodes**:
 
 ```
 Pods per node, average:   9,600 ÷ 150                                = 64 pods
@@ -259,11 +262,11 @@ all depend on it.
 Copperline's general clusters use the AWS VPC CNI with two features turned on:
 
 - **Custom networking**: pods get addresses from dedicated pod subnets in the `100.64.0.0/16`
-  range, not from the node subnets.
+range, not from the node subnets.
 - **Prefix delegation**: instead of attaching pod addresses to a node one at a time, the CNI
-  attaches whole **/28 prefixes** — blocks of 16 consecutive addresses — to the node's network
-  interfaces, and hands out addresses from those blocks. This is much faster and lets a node hold
-  many more pods. The cost is that addresses are now reserved in blocks of 16.
+attaches whole **/28 prefixes** — blocks of 16 consecutive addresses — to the node's network
+interfaces, and hands out addresses from those blocks. This is much faster and lets a node hold
+many more pods. The cost is that addresses are now reserved in blocks of 16.
 
 Each cluster has **one pod subnet per Availability Zone**, each a **/19**:
 
@@ -299,7 +302,7 @@ Prefixes used per zone:               50 × 5                          = 250 of 
 ```
 
 At normal peak, each zone's pod subnet is half full. That looks comfortable. Now apply the event
-the subnets were never tested against: **`use1-prod-a` fails, and `use1-prod-b` must carry all of
+the subnets were never tested against: `use1-prod-a` **fails, and** `use1-prod-b` **must carry all of
 the US.** Its pods double (doc 12 derives how fast), so its nodes double from 150 to 300:
 
 ```
@@ -592,9 +595,9 @@ within seconds. The two mechanisms run independently, and doc 12 (`R-06`) shows 
 `euw1-prod-a` has no sibling in its region. Copperline's rule is:
 
 - Services that process **personal data** (accounts, addresses, orders, delivery tracking) must
-  **never** fail over to the US. If they are down in the EU, the EU is down.
+**never** fail over to the US. If they are down in the EU, the EU is down.
 - **Stateless services with no personal data** (`eta-svc`'s travel-time model, `catalog-read`'s
-  product listings) **may** fail over to `use1-prod-a` or `use1-prod-b`.
+product listings) **may** fail over to `use1-prod-a` or `use1-prod-b`.
 
 Enforcing that rule is a mesh configuration problem, and getting it wrong is silent: nothing breaks,
 the law does. Doc 12, scenario `R-04`.
@@ -665,37 +668,49 @@ Every derived number rests on a measured one. These are the measurements that, i
 most conclusions:
 
 1. **64 pods per node.** It comes from CPU and memory requests. If a team halves its pods' requests,
+
    nodes pack more pods, each node needs more prefixes, and the per-zone prefix arithmetic changes
-   — possibly for the better, possibly into a fragmented mess (doc 03, `P-02`).
+    — possibly for the better, possibly into a fragmented mess (doc 03, `P-02`).
 2. **The even spread of nodes over zones.** Every "÷ 3" above is a best case. Karpenter's 45% in one
+
    zone is the measured case; treat it as normal, not exceptional.
 3. **The 85% CoreDNS cache hit ratio.** It falls to zero on every CoreDNS restart and is lower for
+
    names with short TTLs. Everything about the VPC resolver limit depends on it.
 4. **The 12 ms mean internal call.** In-flight calls, connection-pool sizes and retry budgets all
+
    scale with it.
 5. **"Failover happens rarely."** All of the most dangerous numbers on this page — 98% prefix use,
+
    83% instant capacity — appear only during failover. If Copperline never rehearses it, it will
-   first meet these numbers during a real outage.
+    first meet these numbers during a real outage.
 
 ---
 
 ## What to take away
 
 1. **Copperline has four clusters for three different reasons**: blast radius (two identical US
+
    clusters), data residency (an EU cluster), and compliance scope (a payments cluster). Each
-   reason produces a different kind of cross-cluster traffic.
+    reason produces a different kind of cross-cluster traffic.
 2. **Pod addresses overlap across clusters on purpose.** Only node addresses are routable between
+
    clusters, so all cross-cluster mesh traffic goes through east-west gateways.
 3. **Addresses run out per zone, not per cluster.** A /19 per zone gives 510 usable prefixes; each
+
    node reserves 5. Failover doubles the nodes, and a 45% zone skew stops the doubling 33 nodes
-   short.
+    short.
 4. **DNS defaults multiply queries by 6.4.** Most of Copperline's DNS traffic is for names that do
+
    not exist, and the VPC resolver's per-interface limit is crossed right after a CoreDNS restart.
 5. **Cross-zone traffic costs real money** ($32,350 a month at random placement); cross-region
+
    traffic costs latency (152 ms warm, 304 ms cold, per EU checkout).
 6. **Failover is when the numbers bite.** A US cluster can absorb 83% of the US load immediately and
+
    needs about four minutes to absorb the rest — if addresses, gateways and retries cooperate.
 7. **These numbers are the contract for the rest of the primer.** When a later doc cites 510
+
    prefixes, 26,240 queries per second or 304 milliseconds, the arithmetic is here.
 
 Next: [02-the-linux-networking-underneath.md](02-the-linux-networking-underneath.md), which opens up

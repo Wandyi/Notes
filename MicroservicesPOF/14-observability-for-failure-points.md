@@ -242,24 +242,32 @@ When the dashboard is green and something is wrong, work through these in order.
 corresponds to a structural blind spot described above.
 
 1. **Is traffic normal?** A 30% drop in request rate with a normal error rate means requests are
+
    dying before they reach you (`E` class). This is the single most missed signal.
 2. **What does an external probe say?** From a different network, a different region, a different
+
    ISP. If synthetic probes fail and your metrics are green, everything between the user and you
-   is suspect.
+    is suspect.
 3. **Is any single member of any dimension at 100% failure?** Instance, shard, zone, cell, tenant,
+
    API version, client version. Check `min by (...)` on success rate for each dimension.
 4. **Is queue time high while handler time is normal?** (`E-14`.)
 5. **Is anything stale?** Replication lag, cache age, config age, consumer lag, derived-data age.
+
    Staleness produces successful responses containing wrong data.
 6. **Does reconciliation agree?** If two systems should match and do not, you have a `T`-class
+
    failure that no request metric will ever show.
 7. **Is a protective mechanism active?** A breaker open, a bulkhead rejecting, a shedder
+
    shedding, a rate limiter limiting. These are "working as designed" and are also an outage for
-   whoever is being rejected.
+    whoever is being rejected.
 8. **Is a feature silently disabled?** Check per-feature availability, not just request success
+
    (`P-14`).
 9. **What changed?** Deploys, config, flags, infrastructure, *and* upstream dependencies' changes.
 10. **Is there a gray failure?** One node slightly slow, one network path lossy, one replica
+
     behind. Look at distributions across instances rather than aggregates.
 
 ## Triage: the first five queries
@@ -295,35 +303,48 @@ the cause first.**
 ## What to take away
 
 1. **Standard observability instruments components; most failures here are failures of the
+
    relationships between components.** That gap is why "everything is green and the site is down"
-   is the most common sentence in a serious incident.
+    is the most common sentence in a serious incident.
 2. **Three structural blind spots**: components report only on requests that reached them;
+
    aggregates hide the total failure of one member; and the dangerous failures produce successes.
-   Each has a specific fix — measure from outside, alert on the worst member, measure staleness
-   rather than only failure.
+    Each has a specific fix — measure from outside, alert on the worst member, measure staleness
+    rather than only failure.
 3. **A traffic *drop* with a normal error rate is a failure signal**, and it is the one most
+
    teams do not alert on. It means requests are dying before they reach you.
-4. **Alert on `min by (instance/shard/cell/tenant)`, not on the aggregate.** A 4% fleet error rate
+4. **Alert on** `min by (instance/shard/cell/tenant)`**, not on the aggregate.** A 4% fleet error rate
+
    can be one instance at 100%.
 5. **Overlay deploy, config, and flag-change events on every dashboard.** It costs a webhook and
+
    it answers the first question of every incident.
 6. **The five highest-value missing metrics**: queue time, age of oldest unprocessed message,
+
    attempts per request, per-pattern cache hit rate, and reconciliation mismatch count. Those five
-   detect most of this collection.
+    detect most of this collection.
 7. **Reconciliation is the only detector for the transaction class**, because both sides
+
    succeeded and no request-path metric can ever see the disagreement.
 8. **"Alert on symptoms" has two exceptions**: leading indicators with long lead times (certs,
+
    disk, wraparound, quota) and failures with no user-facing symptom (stopped consumers, silent
-   degradations). For the second group, the cause metric *is* the symptom metric.
+    degradations). For the second group, the cause metric *is* the symptom metric.
 9. **Use dependency-aware inhibition or grouping**, driven by a trace-derived dependency graph —
+
    a documented one is wrong within a month.
 10. **The four paths need four different SLIs.** Async is measured in freshness, not availability;
+
     the write path needs a correctness SLI, which is the one nobody writes down.
 11. **Propagate trace context across queues as links, span-per-message in batches, and
+
     span-per-attempt on retries** — otherwise amplification and async latency are invisible.
 12. **Head-based sampling at 1% misses almost every failure.** Tail-based sampling that keeps all
+
     errors and all slow traces is the difference between having traces when it matters and not.
 13. **In triage, run the amplification query early.** It does not tell you the cause; it tells you
+
     whether to reduce load before looking for one, which is a different and more urgent decision.
 
 Next: [15-testing-for-failure-chaos-and-gamedays.md](15-testing-for-failure-chaos-and-gamedays.md),

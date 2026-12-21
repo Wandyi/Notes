@@ -24,7 +24,7 @@ everything else tractable.
 ├──────────────────────────────────────────────┤
 │  ENVELOPE        event_id, event_type,       │
 │                  event_time, ingest_time,    │  ← identical on every stream
-│                  producer, schema_version,    │
+│                  producer, schema_version,   │
 │                  trace_id, tenant            │
 ├──────────────────────────────────────────────┤
 │  BODY            whatever this event is      │  ← different per event type
@@ -74,17 +74,17 @@ doubling the size, which is why Waypoint's location stream is the one exception 
 
 Three of these fields deserve their reasoning spelled out.
 
-**`event_id` is UUIDv7, not UUIDv4.** UUIDv7 embeds a millisecond timestamp in its high bits, so
+`event_id` **is UUIDv7, not UUIDv4.** UUIDv7 embeds a millisecond timestamp in its high bits, so
 IDs sort roughly by creation time. That matters when the ID becomes a primary key in ClickHouse
 or a partition key in DynamoDB, where random IDs destroy locality. It costs nothing.
 
-**`event_id` must be deterministic for a logical event**, meaning that if the same logical thing
+`event_id` **must be deterministic for a logical event**, meaning that if the same logical thing
 is emitted twice — a retry, a replay, a duplicate delivery — it carries the same ID. Generating
 a fresh UUID at `send()` time defeats every deduplication mechanism downstream. Derive it from
 the business fact: `uuidv7_from(order_id, transition, sequence)`. This is what makes `I-04`
 survivable.
 
-**`ingest_time` is set by the platform, never by the producer.** It is the only clock on the
+`ingest_time` **is set by the platform, never by the producer.** It is the only clock on the
 record that you control, and it is the only one that is monotonically non-decreasing within a
 partition. Half the recovery techniques in this collection depend on having it.
 
@@ -116,11 +116,11 @@ November.
 Meridian uses **Avro with Confluent Schema Registry** for everything except two cases:
 
 - **Protobuf** where the same messages are already defined for gRPC. Maintaining two definitions
-  of the same thing guarantees they drift, and the drift is silent. Riverbend's services use
-  Protobuf on their streams for this reason.
+of the same thing guarantees they drift, and the drift is silent. Riverbend's services use
+Protobuf on their streams for this reason.
 - **JSON** at the edge of the ingestion gateway — mobile clients send JSON, the gateway converts
-  to Avro. Forcing an Avro encoder into a mobile app is a fight not worth having, and the
-  gateway is where the conversion belongs.
+to Avro. Forcing an Avro encoder into a mobile app is a fight not worth having, and the
+gateway is where the conversion belongs.
 
 **Do not use JSON on internal high-volume streams.** The arithmetic from
 [01](01-requirements-and-the-capacity-model.md) Section 4 is the argument: 1,640 bytes versus
@@ -244,7 +244,7 @@ accommodate that are a schema change (slow, needs review, needs a deploy) or an 
 
 One open map is a pressure valve. It lets a team ship an experiment on Tuesday without a schema
 review. The cost is that anything in it is unqueryable by schema-aware tooling, untyped, and
-invisible to the PII scanner — so Meridian's rule is that **a key may live in `attributes` for
+invisible to the PII scanner — so Meridian's rule is that **a key may live in** `attributes` **for
 at most 60 days**, after which it is either promoted to a real field or deleted. The registry
 reports keys that have exceeded this, and it is a nagging, low-grade piece of hygiene that
 prevents the map from becoming the schema.
@@ -277,12 +277,12 @@ repair on.
 **Prevent.**
 
 - **Units in the field name.** `amount_cents`, `duration_ms`, `distance_m`. Not in a comment; in
-  the name. This one convention eliminates the entire class.
+the name. This one convention eliminates the entire class.
 - **A semantic-change checkbox in the schema review**, which forces the author to state whether
-  the meaning of any existing field changed. It is a human process and it catches things no tool
-  can.
+the meaning of any existing field changed. It is a human process and it catches things no tool
+can.
 - **Distribution monitoring per field**, at least for numeric fields on streams that feed
-  financial or regulatory outputs. A 100× jump should page someone.
+financial or regulatory outputs. A 100× jump should page someone.
 
 ### S-02 — The registry accepted an incompatible schema because of subject naming
 
@@ -384,12 +384,12 @@ segments.
 
 - **FULL_TRANSITIVE**, which is the whole point of the transitive part.
 - **Set the transitive window explicitly to your maximum replay depth.** If you can replay seven
-  days, you need compatibility across every schema used in seven days. If you can replay from
-  the lake going back three years, you need three years of transitive compatibility, and that is
-  a very different and much more expensive promise. Write down which one you are making.
+days, you need compatibility across every schema used in seven days. If you can replay from
+the lake going back three years, you need three years of transitive compatibility, and that is
+a very different and much more expensive promise. Write down which one you are making.
 - **Never delete a field. Deprecate it.** Mark it deprecated in the schema documentation, stop
-  populating it, and leave the declaration in place. It costs a few bytes for `null` and it
-  removes an entire failure class.
+populating it, and leave the declaration in place. It costs a few bytes for `null` and it
+removes an entire failure class.
 
 ### S-06 — Field explosion in the open map
 
@@ -414,8 +414,10 @@ are in a map.
 
 1. Counts distinct `attributes` keys per stream over the last 7 days.
 2. For any key first seen more than 60 days ago and still present, opens a ticket against the
+
    owning team with two options: promote or remove.
 3. After 90 days with no action, the producer library starts dropping the key and emitting a
+
    counter.
 
 That last step is aggressive and it is the only part that works. Steps 1 and 2 alone produce a
@@ -439,10 +441,10 @@ not require knowing the offset in advance.
 
 **Prevent.** Rule 4 — bound the field at the producer. And separately:
 
-- **Keep `max.request.size` at 1 MB** unless there is a written reason. The reason should not be
-  "one team needed it once."
+- **Keep** `max.request.size` **at 1 MB** unless there is a written reason. The reason should not be
+"one team needed it once."
 - **A deserializer that refuses records over a threshold** and routes them to a dead-letter
-  topic with the first 4 KB preserved for diagnosis, rather than one that tries and dies.
+topic with the first 4 KB preserved for diagnosis, rather than one that tries and dies.
 
 ### S-08 — Timestamps in the wrong unit, zone, or epoch
 
@@ -474,8 +476,8 @@ is, by dividing by 1,000.
 
 - **Unit in the field name**: `event_time_micros`. Rule 2 again.
 - **Use Avro's logical types** (`timestamp-micros`) so the tooling knows the unit and a code
-  generator produces an `Instant` rather than a `long`. A typed API makes the mistake harder to
-  make.
+generator produces an `Instant` rather than a `long`. A typed API makes the mistake harder to
+make.
 - **Clamp at the gateway** for untrusted producers, as in `I-08`.
 
 ### S-09 — Two producers, one stream, diverging schemas
@@ -498,11 +500,11 @@ split by producer is the signature.
 patterns:
 
 - A per-stream `schema_floor` in the registry: the minimum version all producers have reached.
-  Consumers read it and refuse to depend on fields newer than the floor, failing loudly at
-  startup rather than silently at runtime.
+Consumers read it and refuse to depend on fields newer than the floor, failing loudly at
+startup rather than silently at runtime.
 - An explicit three-valued field: `{"type": ["null", "string"], "default": null}` plus a
-  `has_campaign_id: boolean` — verbose, but unambiguous. Use it for fields where the difference
-  matters, which is usually anything financial.
+`has_campaign_id: boolean` — verbose, but unambiguous. Use it for fields where the difference
+matters, which is usually anything financial.
 
 ### S-10 — A consumer that ignores unknown event types
 
@@ -654,43 +656,55 @@ The dead-letter topic needs its own design, and the part people skip is the last
 
 - **Keep the raw bytes**, not a stringified version. You will want to re-parse it.
 - **Include the reason, the consumer group, the original topic-partition-offset, and the
-  timestamp.** Without the offset you cannot reprocess in place.
+timestamp.** Without the offset you cannot reprocess in place.
 - **Give it a retention and an owner.** A dead-letter topic with 400 GB in it that nobody has
-  looked at for a year is worse than no dead-letter topic, because it creates the impression the
-  problem is handled.
+looked at for a year is worse than no dead-letter topic, because it creates the impression the
+problem is handled.
 - **Alert on its rate, not its depth.** Depth grows forever; rate tells you something changed.
 - **Have a replay path.** The point of keeping the records is to reprocess them after the bug is
-  fixed. If there is no tool to do that, you are keeping them for sentiment. Meridian's replay
-  tool reads a dead-letter topic, filters by reason and time range, and produces back to the
-  original topic with `delivery_mode=dlq_replay` so downstream windows know the records are
-  late.
+fixed. If there is no tool to do that, you are keeping them for sentiment. Meridian's replay
+tool reads a dead-letter topic, filters by reason and time range, and produces back to the
+original topic with `delivery_mode=dlq_replay` so downstream windows know the records are
+late.
 
 ## What to take away
 
 1. **A stream is an API whose records outlive the code that wrote them.** Design for a reader
+
    eight months from now with a different schema.
 2. **Three layers: transport, envelope, body.** Keep the envelope identical across every stream
+
    — every piece of platform tooling depends on that uniformity, and one exception per platform
-   is the budget.
+    is the budget.
 3. **Put the fields you filter on in headers.** Deserializing to discard costs 9 µs per record,
+
    which at Corridor's rate is 300 cores.
 4. **Choose Avro for the schema-resolution rules, not the byte size.** It is the only one of the
+
    three designed around a reader and writer that disagree, which is the permanent condition of
-   a streaming platform.
+    a streaming platform.
 5. **FULL_TRANSITIVE, with the transitive window set to your maximum replay depth.** Every field
+
    optional with a default, forever. Never delete a field — deprecate it.
 6. **Compatibility checking is structural and knows nothing about meaning.** Units in field
+
    names, new names for new meanings, and a semantic-change question in the review.
 7. **One topic per ordering domain**, not per event type and not per team. If two types must be
+
    ordered relative to each other they share a topic; otherwise split, or at minimum set an
-   `event_type` header.
+    `event_type` header.
 8. **The open map is a pressure valve that becomes the schema unless the expiry is enforced
+
    automatically.** Ticket at 60 days, drop at 90.
 9. **Write the stream contract, and make sure it says what null means and what the lateness
+
    distribution is.** Those two sections are what consumers otherwise guess.
 10. **On a high-volume stream the schema is a budget** — a 14-byte field on Corridor is $8,400 a
+
     month. Show the cost in the review and the conversation changes.
 11. **Validate at the producer, at the gateway for untrusted sources, and at the consumer** —
+
     each catches what the others cannot. Not at the broker unless your volume is small.
 12. **A skipped record must be counted, and a dead-letter topic must have a replay path.**
+
     Otherwise both are data loss you have chosen not to look at.

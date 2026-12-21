@@ -18,7 +18,7 @@ This doc teaches three things:
 1. **How the HPA computes a number.** The formula is one line, but the inputs hide two traps: "70%
 
    CPU" means 70% of what the pod *requested*, not 70% of the node, and the HPA deliberately ignores
-    pods that are not ready yet. Both are derived below with `checkout-api`'s real numbers.
+     pods that are not ready yet. Both are derived below with `checkout-api`'s real numbers.
 2. **How the node layer works** — Cluster Autoscaler, Karpenter and EKS Auto Mode — and especially how
 
    each one *removes* nodes, because removal, not addition, is where most node-layer incidents start.
@@ -136,23 +136,23 @@ Four rules change what the formula produces. Each one is there to stop a particu
 1. **Tolerance.** If the ratio is within 10% of 1.0 (0.9 to 1.1), the HPA does nothing. For a 70% target
 
    this means 63%–77% is a dead band. At 41 pods, the HPA will not add a pod until per-pod traffic
-    exceeds 84 × 1.1 = 92.4 req/s, which is 41 × 92.4 = **3,788 req/s**. ⚠ **version**: a per-HPA
-    configurable tolerance arrived as an alpha feature in Kubernetes 1.33; on EKS treat 10% as fixed
-    unless you have confirmed the feature gate is on.
+     exceeds 84 × 1.1 = 92.4 req/s, which is 41 × 92.4 = **3,788 req/s**. ⚠ **version**: a per-HPA
+     configurable tolerance arrived as an alpha feature in Kubernetes 1.33; on EKS treat 10% as fixed
+     unless you have confirmed the feature gate is on.
 2. **Pods that are not ready count as idle when scaling up.** A pod that has started but not passed
 
    readiness is assumed to use 0% of target when the HPA is deciding whether to scale *up*, and its CPU
-    samples from the first few minutes are ignored. This stops a JVM's start-up CPU spike from causing
-    a scale-up, but it also means the HPA under-counts while new pods are warming up.
+     samples from the first few minutes are ignored. This stops a JVM's start-up CPU spike from causing
+     a scale-up, but it also means the HPA under-counts while new pods are warming up.
 3. **Missing metrics are treated conservatively.** If a pod has no metric, the HPA assumes it is at
 
    100% of target when considering a scale-*down* and 0% when considering a scale-*up* — both choices
-    dampen the change.
+     dampen the change.
 4. **Several metrics: the largest answer wins.** With CPU and a custom metric configured, the HPA
 
    computes `desiredReplicas` for each and takes the maximum. If one metric cannot be fetched, the HPA
-    will still scale *up* on the others but will not scale *down*. This is what makes a CPU "backstop"
-    metric worth having (`K-07`).
+     will still scale *up* on the others but will not scale *down*. This is what makes a CPU "backstop"
+     metric worth having (`K-07`).
 
 The whole decision, with the guard rails, looks like this:
 
@@ -402,7 +402,7 @@ spec:
         duration: 6h
 ```
 
-⚠️ Budget schedules are cron expressions in **UTC**. Riverbend's first version used `0 17 * * `*, which
+⚠️ Budget schedules are cron expressions in **UTC**. Riverbend's first version used `0 17 * `* *, which
 protected 12:00–18:00 Eastern and left the actual peak unprotected. When daylight saving time changes,
 the protected window moves by an hour unless you change the schedule.
 
@@ -425,6 +425,37 @@ The comparison that matters in practice:
 | Removes nodes by | scale-down of underused nodes | consolidation, drift, expiry, interruption | same as Karpenter, plus AWS-set node lifetime |
 | You operate | CA + ASGs | Karpenter + its IAM, SQS queue, EventBridge rules | NodePools only |
 | Choose it when | you are bound to ASG features or non-EKS tooling | you want speed, bin-packing and control | you want fewer controllers to run and accept AWS's choices |
+
+The same Pending pod, followed through each tool:
+
+```mermaid
+flowchart TD
+    P["Pod Pending\n0/380 nodes available: insufficient cpu"] --> W{"Which node autoscaler?"}
+
+    W -->|Cluster Autoscaler| C1["Poll every 10 s\nfind unschedulable pods"]
+    C1 --> C2["Simulate: would a new node\nfrom each node group fit?"]
+    C2 --> C3["Expander picks a group\nleast-waste / priority / price / random"]
+    C3 --> C4["Raise ASG desired capacity"]
+    C4 --> C5["ASG launches instance\n(type + zone fixed by the group)"]
+    C5 --> N1["Node Ready  ~2 min 40 s"]
+
+    W -->|Karpenter| K1["Watch Pending pods\nread CPU, memory, arch, zone, capacity type"]
+    K1 --> K2["Filter instance types\nallowed by the NodePool"]
+    K2 --> K3["Create NodeClaim\ncall EC2 CreateFleet directly"]
+    K3 --> K4["Launched → Registered → Initialized"]
+    K4 --> N2["Node Ready  ~55 s"]
+
+    W -->|EKS Auto Mode| A1["AWS-run Karpenter-based node manager\nsame flow as Karpenter, you only write NodePools"]
+    A1 --> N3["Node Ready  similar to Karpenter (not measured)"]
+
+    N1 --> S["Scheduler places the pod"]
+    N2 --> S
+    N3 --> S
+
+    S --> R["Scale-down / removal later"]
+    R --> R1["CA: node under 50% requested\nfor 10 min, pods can move"]
+    R --> R2["Karpenter / Auto Mode: consolidation,\ndrift, expiration, interruption\n(gated by disruption budgets)"]
+```
 
 And as a decision:
 
@@ -912,7 +943,7 @@ application should ignore that field as a second layer of protection.
 1. On EKS there are two units of capacity and two loops. The HPA decides pods in 15-second steps; a
 
    node autoscaler decides nodes; the pod is useful only after the LB controller and ALB health checks
-    have also acted.
+     have also acted.
 2. `desiredReplicas = ceil(current × metric ÷ target)`, guarded by a 10% tolerance, conservative
 
    treatment of unready pods and missing metrics, and "largest answer wins" across metrics.
@@ -925,14 +956,14 @@ application should ignore that field as a second layer of protection.
 5. Karpenter launches in about 55 seconds at Riverbend against about 2 min 40 s for the Cluster
 
    Autoscaler, but its consolidation removes capacity actively — use `consolidateAfter`, UTC-scheduled
-    budgets and PDBs (`K-02`).
+     budgets and PDBs (`K-02`).
 6. A new pod costs about 2 minutes on an existing node and about 3 when a node must be launched. The
 
    ALB health check settings matter as much as the node autoscaler choice.
 7. Placeholder pods buy back the node delay for unpredictable steps; scheduled floors are cheaper for
 
    predictable peaks. Size placeholders from the steepest step inside the node delay — 32 vCPU at
-    Riverbend.
+     Riverbend.
 8. Spot interruption handling needs the SQS interruption queue and a drain that fits in 120 seconds,
 
    including the ALB deregistration delay (`K-05`).

@@ -104,7 +104,7 @@ compression: none possible (a single record has no redundancy to exploit)
   → 1,184 MB/s on the wire instead of 370 MB/s
 ```
 
-**With `linger.ms=20` and `batch.size=262144` (256 KB):**
+**With** `linger.ms=20` **and** `batch.size=262144` **(256 KB):**
 
 ```
 each producer instance holds, per partition:
@@ -113,13 +113,13 @@ each producer instance holds, per partition:
 ```
 
 That result is the trap, and it is worth sitting with. **The batch size you achieve is not the
-batch size you configure; it is `rate ÷ producers ÷ partitions × linger`.** Spreading 1.85
+batch size you configure; it is** `rate ÷ producers ÷ partitions × linger`**.** Spreading 1.85
 million events a second across 900 producers and 480 partitions leaves each individual
 producer-partition pair with almost nothing to batch.
 
 Three ways out, in increasing order of effort:
 
-**Raise `linger.ms`.** At 200 ms each producer-partition pair accumulates 27 KB — 43 records —
+**Raise** `linger.ms`**.** At 200 ms each producer-partition pair accumulates 27 KB — 43 records —
 which compresses well and cuts request count by 43×. The cost is 100 ms of added p50 latency
 (half the linger). For a tracking stream feeding hourly dashboards, that is free. For
 `riverbend.payments.settled`, it is not, which is why linger is set per stream and not
@@ -177,9 +177,9 @@ simultaneously fixes three things:
 - **What is ordered.** Records with the same key are ordered; nothing else is.
 - **How work distributes.** A hot key is a hot partition is a hot consumer task.
 - **What can be co-partitioned.** Two streams keyed the same way can be joined without a
-  shuffle. Two streams keyed differently cannot.
+shuffle. Two streams keyed differently cannot.
 
-Meridian's keys:
+**Meridian's keys:**
 
 | Stream | Key | Consequence |
 |---|---|---|
@@ -275,16 +275,19 @@ that stream.
 **Prevent.** Three things, in order of value:
 
 1. **Never call `send()` on a request-serving thread without a bounded local queue in front of
+
    it.** Put an in-process ring buffer between the handler and the producer, with an explicit
-   policy — drop oldest, drop newest, or block — that you chose deliberately and that emits a
-   counter when it fires. This converts an invisible failure into a metric.
-2. **Set `max.block.ms` to something smaller than your request timeout**, so a stuck producer
+    policy — drop oldest, drop newest, or block — that you chose deliberately and that emits a
+    counter when it fires. This converts an invisible failure into a metric.
+2. **Set** `max.block.ms` **to something smaller than your request timeout**, so a stuck producer
+
    fails the send rather than the request.
-3. **Size `buffer.memory` from the arithmetic**: it should hold at least `delivery.timeout.ms`
+3. **Size** `buffer.memory` **from the arithmetic**: it should hold at least `delivery.timeout.ms`
+
    worth of traffic at your peak rate, so a transient broker problem is absorbed rather than
-   propagated. For a service producing 8 MB/s with a 120-second delivery timeout, that is 960 MB
-   — which tells you immediately that the default 32 MB is not a considered value for a
-   high-rate producer, and that you cannot buffer your way through a two-minute broker outage.
+    propagated. For a service producing 8 MB/s with a 120-second delivery timeout, that is 960 MB
+    — which tells you immediately that the default 32 MB is not a considered value for a
+    high-rate producer, and that you cannot buffer your way through a two-minute broker outage.
 
 ### I-02 — Fire-and-forget: the callback nobody reads
 
@@ -323,12 +326,12 @@ affected window can be re-derived from another source.
 **Prevent.** Make it structurally impossible rather than a code-review item:
 
 - Wrap the producer in a thin internal library whose `send` method *requires* a failure handler
-  as an argument. Not optional with a default — required.
+as an argument. Not optional with a default — required.
 - The default handler should increment a metric tagged with the topic and the exception class,
-  and — for anything above a threshold — write the record to a local dead-letter file so it can
-  be recovered.
+and — for anything above a threshold — write the record to a local dead-letter file so it can
+be recovered.
 - Alert on `record-error-rate > 0` for every producer, at every service. Yes, every one. It
-  should be zero.
+should be zero.
 
 ### I-03 — Retry storms amplify a broker problem into an outage
 
@@ -374,15 +377,15 @@ top of the first.
 **Prevent.**
 
 - **Exponential backoff with jitter**, not a fixed backoff. Kafka clients added
-  `retry.backoff.max.ms` (default 1,000 ms) in 3.7 — set it, and set `retry.backoff.ms` to
-  something like 50, so the backoff grows from 50 ms to 1 s with jitter rather than hammering
-  at a fixed interval.
-- **Bound total retry time with `delivery.timeout.ms`**, not with `retries`. 120 seconds is the
-  default and it is reasonable; `retries=MAX_INT` with a bounded delivery timeout is the correct
-  pairing.
+`retry.backoff.max.ms` (default 1,000 ms) in 3.7 — set it, and set `retry.backoff.ms` to
+something like 50, so the backoff grows from 50 ms to 1 s with jitter rather than hammering
+at a fixed interval.
+- **Bound total retry time with** `delivery.timeout.ms`, not with `retries`. 120 seconds is the
+default and it is reasonable; `retries=MAX_INT` with a bounded delivery timeout is the correct
+pairing.
 - **Per-broker circuit breaking** is not built into the client. If your traffic justifies it,
-  the practical approximation is a short `request.timeout.ms` (Meridian uses 15 s, not the 30 s
-  default) so that a stalled broker is abandoned quickly and leadership failover starts.
+the practical approximation is a short `request.timeout.ms` (Meridian uses 15 s, not the 30 s
+default) so that a stalled broker is abandoned quickly and leadership failover starts.
 
 ### I-04 — Idempotence is on and duplicates appear anyway
 
@@ -393,15 +396,18 @@ of the same record with different offsets.
 things break it, and all three are normal operations:
 
 1. **The producer restarted.** A new `producer.id` is allocated, the broker has no memory of the
+
    old sequence numbers, and any record that was sent but not acknowledged before the crash is
-   re-sent by the application's own retry logic as a brand-new record.
-2. **`transactional.id` is not set.** Without it, the producer ID is ephemeral and item 1 applies
+    re-sent by the application's own retry logic as a brand-new record.
+2. `transactional.id` **is not set.** Without it, the producer ID is ephemeral and item 1 applies
+
    to every restart, including every deploy.
 3. **The producer's session expired.** The broker retains producer state for
+
    `transactional.id.expiration.ms` (7 days) or, for non-transactional idempotent producers, in
-   a bounded per-partition cache of the last five sequence numbers. A producer that is idle
-   longer than the cache lifetime, or that has more than five in-flight batches out of order,
-   can have its state evicted.
+    a bounded per-partition cache of the last five sequence numbers. A producer that is idle
+    longer than the cache lifetime, or that has more than five in-flight batches out of order,
+    can have its state evicted.
 
 The honest sentence: **idempotent producers prevent duplicates caused by network retries. They
 do not prevent duplicates caused by process restarts, and process restarts are the common
@@ -500,16 +506,16 @@ authoritative source rather than from the stream.
 **Prevent.**
 
 - **Treat partition count as immutable once a topic carries keyed, ordered data.** Over-provision
-  at creation instead. Partitions are cheap up to the per-broker ceiling; ordering breakage is
-  not.
+at creation instead. Partitions are cheap up to the per-broker ceiling; ordering breakage is
+not.
 - If you must increase it, **drain first**: stop producers, let every consumer group reach the
-  end of every partition, then add partitions, then restart producers. On Meridian this is a
-  documented change procedure with an approval gate, and it has been used twice in three years.
+end of every partition, then add partitions, then restart producers. On Meridian this is a
+documented change procedure with an approval gate, and it has been used twice in three years.
 - **Alternatively, use a partitioner that is stable under resizing** — consistent hashing with
-  virtual nodes, or a fixed "logical partition" count much larger than the physical count. This
-  is one of the two legitimate reasons to write a custom partitioner. It costs you the ability
-  to use out-of-the-box co-partitioned joins, because nothing else on the platform will hash the
-  same way.
+virtual nodes, or a fixed "logical partition" count much larger than the physical count. This
+is one of the two legitimate reasons to write a custom partitioner. It costs you the ability
+to use out-of-the-box co-partitioned joins, because nothing else on the platform will hash the
+same way.
 
 ### I-07 — The sticky partitioner concentrated a low-rate stream
 
@@ -552,7 +558,7 @@ positions from 400,000 devices in the space of forty seconds.
 
 - **Clocks are wrong.** Phones drift, users set them manually, and time zones are applied twice.
 - **You cannot deploy a fix.** App store review plus user upgrade means the long tail of an old
-  client version lives for eighteen months.
+client version lives for eighteen months.
 - **Credentials are public.** Anything shipped in the app is extractable.
 - **Buffering is on the client**, so lateness is measured in hours and arrives in bursts.
 
@@ -566,17 +572,17 @@ and it is worth producing for any stream with untrusted producers before you des
 **Prevent.** A mobile stream needs an **ingestion gateway**, not direct produce. The gateway:
 
 - **Terminates authentication** against a real identity, so a leaked app credential does not
-  mean unlimited write access to a topic.
-- **Stamps `ingest_time` and `receipt_time`** so that downstream jobs have a monotonic clock
-  available when the device's clock is untrustworthy.
+mean unlimited write access to a topic.
+- **Stamps** `ingest_time` **and** `receipt_time` so that downstream jobs have a monotonic clock
+available when the device's clock is untrustworthy.
 - **Clamps event time** into a plausible window — Meridian rejects anything more than 15 minutes
-  in the future (clock skew) and routes anything more than 6 hours in the past to a late-arrival
-  topic rather than the main stream. Both counts are metrics, per client version, and both are
-  alerted.
+in the future (clock skew) and routes anything more than 6 hours in the past to a late-arrival
+topic rather than the main stream. Both counts are metrics, per client version, and both are
+alerted.
 - **Validates and versions the schema** at the edge, so a malformed record from a bad release is
-  rejected at the gateway rather than poisoning a consumer 40 minutes downstream.
+rejected at the gateway rather than poisoning a consumer 40 minutes downstream.
 - **Rate-limits per device and per account**, so one buggy client cannot produce 10,000
-  events/s.
+events/s.
 
 `Z-02` covers the authentication design and `E-04` covers the clock handling.
 
@@ -611,17 +617,17 @@ page-cache window. The thing to protect is the *processing* tier, not the transp
 **Prevent.**
 
 - **Client-side jittered reconnect with exponential backoff.** If devices spread their
-  reconnection over 10 minutes instead of 40 seconds, the multiplier falls from 3.2× to 1.15×.
-  This is a one-line change in the client and it is the single highest-value mitigation, which
-  is frustrating because it is in code you ship quarterly.
+reconnection over 10 minutes instead of 40 seconds, the multiplier falls from 3.2× to 1.15×.
+This is a one-line change in the client and it is the single highest-value mitigation, which
+is frustrating because it is in code you ship quarterly.
 - **Rate-limit the flush, not the connection.** A reconnecting client should be told how fast it
-  may drain its buffer. Meridian's gateway returns a `X-Flush-Rate` header and the client honours
-  it; compliance is around 80% because of old versions, which is still worth having.
+may drain its buffer. Meridian's gateway returns a `X-Flush-Rate` header and the client honours
+it; compliance is around 80% because of old versions, which is still worth having.
 - **Route replayed data to a separate topic.** A client flushing a buffer marks its records
-  `delivery_mode=backfill`, and the gateway routes them to `waypoint.location.updates.backfill`.
-  Real-time consumers ignore that topic; the analytics path reads both. The live map stays live
-  during the burst, which is what actually matters. This is an instance of the general rule from
-  [`../LogCollector`](../LogCollector/README.md): **prefer a separate path to a priority field**.
+`delivery_mode=backfill`, and the gateway routes them to `waypoint.location.updates.backfill`.
+Real-time consumers ignore that topic; the analytics path reads both. The live map stays live
+during the burst, which is what actually matters. This is an instance of the general rule from
+[`../LogCollector`](../LogCollector/README.md): **prefer a separate path to a priority field**.
 
 ### I-10 — A poison record kills the producer, not the consumer
 
@@ -673,14 +679,14 @@ mode is the fast path.
 **Prevent.**
 
 - **Cache schema IDs on disk, not just in memory**, so a producer restart during a registry
-  outage still works. Most clients cache in memory only, which means your blast radius is "every
-  producer that restarts during the outage" — which, with rolling deploys, is a lot of them.
+outage still works. Most clients cache in memory only, which means your blast radius is "every
+producer that restarts during the outage" — which, with rolling deploys, is a lot of them.
 - **Run the registry with the same availability target as the brokers.** Three replicas, spread
-  across zones, with a health check that exercises a real lookup. Most teams run one.
+across zones, with a health check that exercises a real lookup. Most teams run one.
 - **Pre-register schemas at build time**, so production producers never need to *write* to the
-  registry — only read. A registry that is read-only in production can be served from a static
-  artefact, which removes the failure mode entirely. This is the strongest version of the fix
-  and it also solves `S-02`.
+registry — only read. A registry that is read-only in production can be served from a static
+artefact, which removes the failure mode entirely. This is the strongest version of the fix
+and it also solves `S-02`.
 
 ### I-12 — Producing inside a database transaction
 
@@ -738,17 +744,20 @@ guilty clock obvious.
 **Recover.** Nothing in the moment. Downstream, a job that depends on ordering must not depend
 on timestamp ordering.
 
-**Prevent.**
+**Prevent.**  
+
+
+**[IMP]**
 
 - **Use a logical sequence, not a timestamp, for ordering within a key.** The order service
-  assigns `sequence: 1, 2, 3` to an order's lifecycle events; downstream ordering uses the
-  sequence and timestamps are used only for windowing and lateness.
+assigns `sequence: 1, 2, 3` to an order's lifecycle events; downstream ordering uses the
+sequence and timestamps are used only for windowing and lateness.
 - **Or produce from one service.** If several services genuinely need to emit into one logical
-  stream, having them emit into their own streams and merging downstream at least makes the
-  clock boundaries visible.
+stream, having them emit into their own streams and merging downstream at least makes the
+clock boundaries visible.
 - **Monitor clock skew as a platform metric.** Meridian alerts when any producing host's offset
-  from NTP exceeds 250 ms, because at that point several downstream watermark assumptions stop
-  holding. `E-05` covers the watermark consequences.
+from NTP exceeds 250 ms, because at that point several downstream watermark assumptions stop
+holding. `E-05` covers the watermark consequences.
 
 ## 5. Should there be a gateway at all?
 
@@ -781,20 +790,22 @@ The gateway costs you real things, and they should be stated:
 - **Latency**: one more hop, +4 ms p50, +22 ms p99 on Meridian.
 - **A tier to operate**: 240 pods, autoscaled, and a failure mode of its own.
 - **A throughput ceiling**: at 480,000 requests/s across 240 pods, each pod handles 2,000/s, and
-  the gateway becomes a capacity planning exercise in its own right.
+the gateway becomes a capacity planning exercise in its own right.
 
 It buys you five things that are hard to get any other way, and the fifth is the one that
 justifies it:
 
 1. **Authentication against real identities** rather than a shared credential in a client
+
    binary.
 2. **Schema validation at the edge**, so bad records never reach the log.
 3. **Clock discipline** — `ingest_time` stamped by a trusted clock.
 4. **Per-tenant rate limiting** before the traffic costs you anything.
 5. **A place to change behaviour without changing clients.** When you need to shed load, reroute
+
    a stream, add a field, or stop accepting something, the gateway is the only place you can do
-   it in minutes rather than in an app release cycle. For producers you cannot deploy to, this
-   is not a convenience; it is the only control you have.
+    it in minutes rather than in an app release cycle. For producers you cannot deploy to, this
+    is not a convenience; it is the only control you have.
 
 **The rule:** if you control the producer, produce directly. If you do not control the producer,
 you need a gateway, and the reason is control rather than protocol.
@@ -819,7 +830,7 @@ payments continue. A global threshold would punish the well-behaved tenant for t
 one's mistake, which is the definition of a noisy-neighbour failure. See
 [14-multi-tenancy-isolation-and-quotas.md](14-multi-tenancy-isolation-and-quotas.md).
 
-**It returns `429` with `Retry-After`, not `503`.** A `429` is a contract: *you*, specifically,
+**It returns** `429` **with** `Retry-After`**, not** `503`**.** A `429` is a contract: *you*, specifically,
 are over your limit, and here is when to come back. A `503` says the service is broken, which
 invites a retry storm. The distinction changes client behaviour, and client behaviour during
 shedding is the difference between degradation and collapse.
@@ -888,11 +899,14 @@ lose mesh telemetry.
 If you buffer, three rules:
 
 1. **Bound it by time, not only by size.** "Buffer up to 5 minutes" is a statement about how
+
    stale the delivered data can be. "Buffer up to 2 GB" is a statement about nothing.
 2. **Mark buffered records** so the consumer knows they are late (`delivery_mode=buffered`,
+
    plus the original event time). Otherwise a burst of hour-old data arriving at once will be
-   silently dropped by every windowed job on the platform.
+    silently dropped by every windowed job on the platform.
 3. **Emit the buffer depth as a metric and alert on it.** A buffer that is never empty is a
+
    capacity problem wearing a disguise.
 
 ## 9. Measuring what you lost
@@ -967,26 +981,36 @@ anybody measured.
 
 ## What to take away
 
-1. **`send()` returns before the data is durable**, and the gap is the largest source of silent
+1. `send()` **returns before the data is durable**, and the gap is the largest source of silent
+
    loss in a streaming platform. The callback is not optional; make it structurally required.
-2. **`acks=all` means "all currently in-sync replicas", which may be one.** Durability is
+2. `acks=all` **means "all currently in-sync replicas", which may be one.** Durability is
+
    `min.insync.replicas`, set on the topic.
-3. **The batch size you achieve is `rate ÷ producers ÷ partitions × linger`**, not what you
+3. **The batch size you achieve is** `rate ÷ producers ÷ partitions × linger`, not what you
+
    configured. With 900 producers and 480 partitions, a 1.85-million-event-per-second stream
-   still batches badly unless you raise linger or use the sticky partitioner.
+    still batches badly unless you raise linger or use the sticky partitioner.
 4. **Batching improves automatically under load** — `linger.ms` collects more records when the
+
    rate rises — which makes it the right lever for spiky streams.
 5. **Choosing a key chooses your ordering guarantee, your skew, and your join options at once.**
+
    Ask "what specifically must not be reordered?" — the answer is usually finer-grained than the
-   entity people first name, and the finer answer removes the hotspot.
+    entity people first name, and the finer answer removes the hotspot.
 6. **Partition count is immutable once a topic carries keyed data.** Changing it silently
+
    reorders everything mid-flight.
 7. **Idempotent producers stop network-retry duplicates, not restart duplicates.** Only a
+
    business idempotency key carried in the record survives a restart.
 8. **Producers you do not control need a gateway**, and the reason is not protocol translation —
+
    it is having somewhere to change behaviour without an app release.
-9. **Shed per tenant with `429` and `Retry-After`, never globally with `503`**, and count every
+9. **Shed per tenant with** `429` **and** `Retry-After`**, never globally with** `503`, and count every
+
    shed event. A platform that degrades silently has an unknown loss rate, not a zero one.
 10. **Loss can only be measured by comparing producer intent with platform arrival.** Run
+
     sequence gaps, count reconciliation and canaries, and then write the honest sentence about
-    what you can and cannot claim.
+      what you can and cannot claim.

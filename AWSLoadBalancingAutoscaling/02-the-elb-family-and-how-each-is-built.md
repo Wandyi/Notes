@@ -27,14 +27,17 @@ Before looking at any one product, it helps to name what a load balancer actuall
 the four products differ in *which of these decisions they can make and with what information*.
 
 1. **Which target gets this piece of work?** The "piece of work" is the first big difference. An
+
    ALB decides per **HTTP request**. An NLB decides per **flow** — a TCP connection or a stream of
-   UDP packets sharing the same addresses and ports. A GWLB decides per flow too, but it delivers
-   the original packets to an appliance rather than to an application.
+    UDP packets sharing the same addresses and ports. A GWLB decides per flow too, but it delivers
+    the original packets to an appliance rather than to an application.
 2. **Which targets are allowed to receive work at all?** This is health checking (doc 05), plus
+
    draining (doc 07): a target being removed keeps its existing work but receives no new work.
 3. **How much of itself does the load balancer need?** Every ELB scales itself. *How* it scales —
+
    adding proxy nodes and publishing them in DNS, or growing invisibly behind a fixed address — is
-   what determines its behaviour under a sudden spike.
+    what determines its behaviour under a sudden spike.
 
 A **target** is anything the load balancer sends work to: an EC2 instance, an IP address (usually a
 Kubernetes pod or an ECS task), a Lambda function, or — for an NLB — an ALB. A **target group** is
@@ -345,18 +348,18 @@ stable entry point. It is often the wrong shape *inside* your system, where both
 The alternatives, and what each one changes:
 
 - **Kubernetes Services and kube-proxy** — the default for pod-to-pod traffic inside one cluster.
-  Balancing happens on the calling node; no extra hop, no hourly charge, no LCU. It balances
-  connections, not requests, so it has the NLB's long-lived-connection problem.
+Balancing happens on the calling node; no extra hop, no hourly charge, no LCU. It balances
+connections, not requests, so it has the NLB's long-lived-connection problem.
 - **Client-side load balancing** — the caller holds the list of healthy instances (from DNS, AWS
-  Cloud Map, or an xDS control plane) and picks one per request. gRPC supports this natively. No
-  middle hop at all, request-level balancing, but every client library must implement it well.
+Cloud Map, or an xDS control plane) and picks one per request. gRPC supports this natively. No
+middle hop at all, request-level balancing, but every client library must implement it well.
 - **A service mesh** (Istio, Linkerd, or AWS App Mesh's successors) — a sidecar or node proxy per
-  workload does request-level balancing, retries and mTLS. Powerful; operationally heavy.
+workload does request-level balancing, retries and mTLS. Powerful; operationally heavy.
 - **Amazon VPC Lattice** — an AWS-managed application networking layer for service-to-service
-  traffic across VPCs and accounts, with auth policies, without you running proxies. It is the
-  AWS-native answer to "we want ALB-like routing between services in forty accounts".
+traffic across VPCs and accounts, with auth policies, without you running proxies. It is the
+AWS-native answer to "we want ALB-like routing between services in forty accounts".
 - **Amazon API Gateway** — when the real need is API management (keys, usage plans, request
-  validation, per-client throttling) rather than load balancing.
+validation, per-client throttling) rather than load balancing.
 
 The test is simple: **if both ends of the path are code you deploy, ask what the central proxy is
 buying you that a smarter client would not.** If the answer is "nothing we use", the ELB is adding
@@ -377,8 +380,7 @@ flowchart TB
 
 ELB quotas are mostly adjustable, but they are not free to raise and some are hard. The ones that
 change designs are below; treat the numbers as the defaults at the time of writing and confirm
-yours in the Service Quotas console (`aws service-quotas list-service-quotas --service-code
-elasticloadbalancing`).
+yours in the Service Quotas console (`aws service-quotas list-service-quotas --service-code elasticloadbalancing`).
 
 | Quota (default) | Value | Why it shapes design |
 |---|---|---|
@@ -458,13 +460,13 @@ in `aws ec2 describe-network-interfaces`, and you can watch them change over day
 **Prevent.** If anyone needs fixed addresses, put something with fixed addresses in front:
 
 - **An NLB with Elastic IPs, with the ALB registered as its target** (target type `alb`). The
-  partner sees three addresses that never change; your ALB still does the HTTP work. Cost: a second
-  hop and a second bill. Health checks from the NLB to the ALB check only that the ALB answers,
-  not that your service is healthy (`L-08`).
+partner sees three addresses that never change; your ALB still does the HTTP work. Cost: a second
+hop and a second bill. Health checks from the NLB to the ALB check only that the ALB answers,
+not that your service is healthy (`L-08`).
 - **AWS Global Accelerator in front of the ALB**: two static anycast IPs, global, with fast
-  failover between Regions (doc 09).
+failover between Regions (doc 09).
 - Or, as Riverbend did for sellers, **an NLB doing the TLS termination directly** if you do not need
-  request routing on that path.
+request routing on that path.
 
 ### L-02 · gRPC and long-lived streams behind an NLB pin load per connection
 
@@ -550,8 +552,7 @@ there is no setting to change it. Terraform plans a destroy-and-create.
 publicly) or `internal` (private addresses only) — is fixed at creation. Changing it means a new load
 balancer with a new DNS name, new addresses and new everything that references it.
 
-**Confirm it.** `aws elbv2 describe-load-balancers --names rb-orders-internal --query
-'LoadBalancers[0].Scheme'`.
+**Confirm it.** `aws elbv2 describe-load-balancers --names rb-orders-internal --query 'LoadBalancers[0].Scheme'`.
 
 **Recover.** Create the new load balancer alongside, register the same target groups (a target
 group can be attached to more than one load balancer), shift DNS with weighted records, then
@@ -621,21 +622,28 @@ listener rule that forwards `/healthz` to your real service — and document whi
 ## What to take away
 
 1. The four ELB products are built differently, and their behaviours follow from the build: the ALB
+
    is a DNS-published fleet of proxies, the NLB is a network function with one fixed IP per zone,
-   the GWLB is a route-table insertion for appliances, and the CLB is legacy.
+    the GWLB is a route-table insertion for appliances, and the CLB is legacy.
 2. Ask "which connection does the client actually have, and with whom?" The ALB always terminates
+
    TCP and opens its own pooled connections to targets; an NLB TCP listener passes the client's
-   flow through unchanged.
+    flow through unchanged.
 3. ALB addresses change and its scaling is visible to clients through DNS; never hand out ALB IPs,
+
    and never assume it absorbs a hundredfold step in seconds.
 4. An ALB balances requests; an NLB balances flows. Long-lived connections (gRPC, WebSocket, pooled
+
    partner connections) only spread evenly if a layer balances per request or connections are made
-   to end.
+    to end.
 5. Choose per traffic path, driven by three questions: does anything need to read HTTP, does anything
+
    need fixed IPs, should an appliance see the traffic. Riverbend uses an ALB, an NLB, PrivateLink,
-   a GWLB and no ELB at all on its five paths.
+    a GWLB and no ELB at all on its five paths.
 6. Inside your own system, a central load balancer is often a hop you do not need; Kubernetes
+
    Services, client-side balancing, a mesh or VPC Lattice usually serve east-west traffic better.
 7. Quotas — rules, target groups and particularly targets per ALB — are architecture inputs. A
+
    shared ALB couples every team's scaling and changes; splitting by domain usually costs a little
-   in fixed charges and saves on rule evaluations.
+    in fixed charges and saves on rule evaluations.

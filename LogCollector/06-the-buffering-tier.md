@@ -147,14 +147,14 @@ Four thousand partition replicas per broker is well past comfortable. The conseq
 covered in [`../Kafka/08-how-kafka-breaks-at-scale.md`](../Kafka/08-how-kafka-breaks-at-scale.md):
 
 - **Every partition is an open file handle and a memory-mapped index.** At 4,000 per broker the
-  page cache is competing with index pages for the same memory, which directly attacks the
-  16-minute residency figure that doc 01 established as the governing number.
+page cache is competing with index pages for the same memory, which directly attacks the
+16-minute residency figure that doc 01 established as the governing number.
 - **Controller failover time scales with total partitions.** Metadata for 96,000 replicas must be
-  propagated; even with KRaft this is minutes, and during it leadership is unstable.
+propagated; even with KRaft this is minutes, and during it leadership is unstable.
 - **Writes become random rather than sequential.** Kafka's throughput comes from appending to few
-  files. 4,000 active segments per broker on NVMe is survivable and on anything else is not.
+files. 4,000 active segments per broker on NVMe is survivable and on anything else is not.
 - **Partition count per topic cannot be reduced.** You can add partitions; you cannot remove them.
-  A per-service topic scheme accumulates partitions for every service that ever existed.
+A per-service topic scheme accumulates partitions for every service that ever existed.
 
 And there is an operational cost that is worse than any of these: **topic creation becomes part
 of your deployment path.** A new service produces no logs until its topic exists. Auto-creation
@@ -207,14 +207,14 @@ logs.dlq                        →  12 partitions
 retention need, a different quality-of-service level, and a different cost profile:
 
 - `logs.audit` must never be dropped and needs its own retention and access control. Separating
-  it means a volume incident in `logs.access` cannot touch it — the strongest isolation argument
-  in the design.
+it means a volume incident in `logs.access` cannot touch it — the strongest isolation argument
+in the design.
 - `logs.access` is 45% of bytes, is read by the archiver and almost nothing else, and is the
-  first thing to shed under pressure. Isolating it means shedding it does not require
-  discriminating inside a shared topic.
+first thing to shed under pressure. Isolating it means shedding it does not require
+discriminating inside a shared topic.
 - `logs.app` is what live tail and interactive search actually read. Keeping it separate means
-  the tail router consumes 580 MB/s rather than 2.78 GB/s — a **4.8× reduction** that recovers
-  most of the per-service-topic benefit without any of its cost.
+the tail router consumes 580 MB/s rather than 2.78 GB/s — a **4.8× reduction** that recovers
+most of the per-service-topic benefit without any of its cost.
 - `logs.batch` is bursty and nobody tails it, so it can have a lower QoS.
 
 The live-tail amplification is now 580 MB/s to find 44 MB/s — 13×, not 63×. Doc 12 shows that is
@@ -229,16 +229,16 @@ Within a topic, which key?
 ordering, so multiline records that were split across batches can be reassembled in the wrong
 order, and sequence-gap detection (doc 15) becomes impossible.
 
-**Not `tenant.id`** — 40 tenants cannot spread across 120 partitions, and the largest tenant
+**Not** `tenant.id` — 40 tenants cannot spread across 120 partitions, and the largest tenant
 would get one partition carrying a disproportionate share. This is exactly the skew problem
 described in [`../DataPlatform.md`](../DataPlatform.md), where one financial tenant at 18% of
 traffic lands on a single partition.
 
-**Not `service.name`** — better, but services are also skewed. The edge access-log service is one
+**Not** `service.name` — better, but services are also skewed. The edge access-log service is one
 `service.name` producing 31% of all bytes. One partition would receive 388 MB/s while its
 neighbours receive 3 MB/s. `B-02`.
 
-**The key is `hash(k8s.pod.uid)`**, or more generally the stream identity: the finest-grained
+**The key is** `hash(k8s.pod.uid)`, or more generally the stream identity: the finest-grained
 unit that must stay ordered.
 
 ```
@@ -628,7 +628,7 @@ receives a batch of 32 KB records (a service logging request bodies) and takes 4
 process a poll. Size limits must be in **bytes**, not records — `max.partition.fetch.bytes` and a
 records-per-poll limit derived from it.
 
-**Prevent.** Cooperative sticky assignment, static group membership (`group.instance.id`) so a
+**Prevent.** **Cooperative sticky assignment**, static group membership (`group.instance.id`) so a
 rolling restart does not rebalance, and byte-based fetch limits.
 
 ### B-07 · Under-replicated partitions during a zone event
@@ -713,35 +713,47 @@ explicitly with a chosen starting offset.
 ## What to take away
 
 1. **The buffer's job is decoupling, fan-out, replay and absorption** — not throughput. It
+
    converts "a tier is down" into "a consumer is behind", which is a fundamentally better
-   failure.
+    failure.
 2. **Replay is what makes the pipeline correctable.** Every earlier doc's rule — keep
+
    irreversible operations downstream of the buffer — is only available because the buffer holds
-   raw records.
+    raw records.
 3. **Do not create one topic per service.** 8,000 topics is 96,000 replicas and 4,000 per broker,
+
    which attacks the page cache, slows controller failover, and turns sequential writes into
-   random ones. You also cannot undo it.
+    random ones. You also cannot undo it.
 4. **Topic by consumer class, keyed by stream identity.** Seven topics separate the data with
+
    different consumers, retention and shedding priority, and cut the live-tail read amplification
-   from 63× to 13×.
+    from 63× to 13×.
 5. **Key on the finest unit that must stay ordered** — the pod, not the service and not the
+
    tenant — and add a per-stream ceiling above which you split the stream deliberately.
 6. **Size the buffer on page-cache residency, not on disk, network or CPU.** Every other
+
    constraint said 4 brokers; residency said 28. It is the only constraint that reflects how
-   consumers actually read.
+    consumers actually read.
 7. **Recompute residency whenever compression changes.** Moving compression from the agent to the
+
    gateway changed it from 16 to 26 minutes — an apparently unrelated decision moving the number
-   that governs the tier.
+    that governs the tier.
 8. **Kafka is transit, not storage.** Forty-eight hours of retention costs $16,000 a month more
+
    than six, to hold data that reached object storage two minutes after arriving.
 9. **Broker disk read throughput is the cleanest alert in the tier**, because its healthy value
+
    is approximately zero and any sustained non-zero value means a consumer has fallen out of the
-   page cache and is degrading everyone.
+    page cache and is degrading everyone.
 10. **The archiver is the dangerous consumer.** Its failure is invisible until retention expires,
+
     and then it is permanent. Alert on time-to-unrecoverable, not on lag.
 11. **Do not scale up a badly lagging consumer to catch up faster** — more parallel cold reads
+
     evict more page cache and worsen the cluster-wide problem.
-12. **Set `compression.type: producer`.** Anything else makes the broker decompress and
+12. **Set** `compression.type: producer`**.** Anything else makes the broker decompress and
+
     recompress every batch, burning cores and destroying the zero-copy read path.
 
 Next: [07-the-processing-tier.md](07-the-processing-tier.md), which is what those consumer groups

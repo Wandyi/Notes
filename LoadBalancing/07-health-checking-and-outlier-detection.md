@@ -57,7 +57,7 @@ connection attempt, or more usefully an HTTP `GET /healthz/ready` — and judges
 settings define it, and every product has all four under different names:
 
 - **Interval**: time between probes to one backend from one load-balancer node (HAProxy `inter`,
-  Envoy `interval`, ALB `HealthCheckIntervalSeconds`).
+Envoy `interval`, ALB `HealthCheckIntervalSeconds`).
 - **Timeout**: how long a probe waits before counting as failed.
 - **Unhealthy threshold** (HAProxy `fall`): consecutive failures before the backend is removed.
 - **Healthy threshold** (HAProxy `rise`): consecutive successes before it is readmitted.
@@ -130,15 +130,15 @@ removes a backend that returns too many errors. It needs no probes; the traffic 
 probe. Two implementations you will meet:
 
 - **HAProxy**: `observe layer7` on a server makes HAProxy count HTTP responses as health signals;
-  after `error-limit` consecutive errors (10 by default), it takes the `on-error` action. With
-  `on-error mark-down`, the server is marked down at once and must then pass its active checks
-  (`rise`) to return. `observe layer4` does the same for connection failures.
+after `error-limit` consecutive errors (10 by default), it takes the `on-error` action. With
+`on-error mark-down`, the server is marked down at once and must then pass its active checks
+(`rise`) to return. `observe layer4` does the same for connection failures.
 - **Envoy**: `outlier_detection` on a cluster. `consecutive_5xx` (default 5) ejects a host as soon
-  as that many consecutive `5xx` responses arrive; `success_rate_*` and `failure_percentage_*`
-  compare hosts against each other every `interval`. An ejected host stays out for
-  `base_ejection_time` (default 30 s) multiplied by the number of times it has been ejected, capped
-  by `max_ejection_time`, then is returned automatically. `max_ejection_percent` (default 10%)
-  limits how much of the cluster can be ejected at once.
+as that many consecutive `5xx` responses arrive; `success_rate_*` and `failure_percentage_*`
+compare hosts against each other every `interval`. An ejected host stays out for
+`base_ejection_time` (default 30 s) multiplied by the number of times it has been ejected, capped
+by `max_ejection_time`, then is returned automatically. `max_ejection_percent` (default 10%)
+limits how much of the cluster can be ejected at once.
 
 How fast is it? A dead pod fails every request it receives, so the time to collect *k* consecutive
 errors is *k* divided by the pod's request rate:
@@ -189,10 +189,12 @@ The diagram shows why you want both. Passive detection has two blind spots that 
 cover:
 
 1. **It cannot see a backend that receives no traffic.** A new backend, or one whose only traffic
+
    comes at night, has nothing to observe.
 2. **It cannot readmit.** Once a backend is out it receives no real requests, so there is nothing to
+
    learn from. HAProxy waits for active checks to pass; Envoy returns the host after its ejection
-   time and ejects it again (for longer) if it is still failing.
+    time and ejects it again (for longer) if it is still failing.
 
 So the standard design is **passive for fast removal, active for admission and for idle backends**.
 
@@ -250,16 +252,16 @@ and send traffic to all backends anyway, on the theory that every backend failin
 likely a broken check than a broken fleet. Products differ, and the difference decides `H-07`:
 
 - **HAProxy fails closed.** With every server down and no `backup` servers, it answers
-  `503 Service Unavailable` with "No server is available to handle this request." You can add
-  `backup` servers, which receive traffic only when all regular servers are down.
+`503 Service Unavailable` with "No server is available to handle this request." You can add
+`backup` servers, which receive traffic only when all regular servers are down.
 - **Envoy has a panic threshold.** `healthy_panic_threshold` (default 50%) says: if fewer than this
-  percentage of hosts are healthy, ignore health entirely and balance across all hosts. Ejected
-  hosts count as unhealthy for this calculation.
+percentage of hosts are healthy, ignore health entirely and balance across all hosts. Ejected
+hosts count as unhealthy for this calculation.
 - **The AWS ALB fails open** when *no* targets in a target group are healthy, routing to all of them.
-  Since 2022 a target-group attribute (`target_group_health.unhealthy_state_routing.minimum_healthy_targets.count`
-  or `.percentage`) lets you fail open earlier, below a count or percentage you choose; the default
-  count is 1, so classic behaviour is "fail open only at zero". A separate DNS failover threshold
-  withdraws a whole zone's ALB addresses. The AWS collection's doc 05 draws both decision trees.
+Since 2022 a target-group attribute (`target_group_health.unhealthy_state_routing.minimum_healthy_targets.count`
+or `.percentage`) lets you fail open earlier, below a count or percentage you choose; the default
+count is 1, so classic behaviour is "fail open only at zero". A separate DNS failover threshold
+withdraws a whole zone's ALB addresses. The AWS collection's doc 05 draws both decision trees.
 
 ```mermaid
 flowchart TD
@@ -377,12 +379,14 @@ Four changes break the loop, and you want all of them:
 
 1. **Checks that do not fail for shared dependencies** — the `H-01` rule removes the trigger.
 2. **A fail-open threshold that is a percentage, not "zero".** On the ALB, set the routing failover
+
    threshold to a percentage (for example 50%), so it keeps failing open until enough targets are
-   healthy to carry the load. Envoy's panic threshold does this inherently.
+    healthy to carry the load. Envoy's panic threshold does this inherently.
 3. **Checks that do not fail under load.** The health endpoint must answer quickly even when the
+
    pod is busy. Overload should be handled by **load shedding** — the pod refusing excess real
-   requests with `503` — rather than by readiness failing, because readiness failure removes the pod
-   and gives its load to others who are equally busy.
+    requests with `503` — rather than by readiness failing, because readiness failure removes the pod
+    and gives its load to others who are equally busy.
 4. **A cap on ejection** for passive detection, derived next.
 
 ### Outlier ejection must be capped
@@ -412,13 +416,13 @@ A **gray failure** is a backend that is broken for real work and healthy accordi
 It is the opposite of `H-01` and just as common. Some shapes it takes:
 
 - The health endpoint runs on a lightweight path while the main request handlers are deadlocked or
-  their worker pool is exhausted.
+their worker pool is exhausted.
 - One downstream that only some routes need is broken for this pod — `docs-api-017` cannot reach
-  `search-svc`, so `/v1/documents/search` fails while `/healthz/ready` passes.
+`search-svc`, so `/v1/documents/search` fails while `/healthz/ready` passes.
 - The health check targets a different port (an admin port) from the traffic port, and the traffic
-  listener is broken.
+listener is broken.
 - The pod answers successfully but ten times slower than its peers — CPU throttling, a noisy
-  neighbour, a degraded disk.
+neighbour, a degraded disk.
 
 Active checks cannot see any of these, by construction. The tools that can all look at real
 traffic: passive detection on errors (`consecutive_5xx`, `observe layer7`); comparisons between
@@ -452,12 +456,12 @@ health events that hide the real ones. Flapping is `H-05`. The fixes are all for
 **hysteresis** — making it harder to change state than to keep it:
 
 - A probe timeout comfortably above the health endpoint's 99.9th percentile under load, not its
-  median.
+median.
 - A healthy threshold higher than the unhealthy threshold, so returning takes longer than leaving.
 - Exponential back-off for repeat offenders — Envoy multiplies the ejection time by the number of
-  ejections, so a host that keeps failing stays out longer each time.
+ejections, so a host that keeps failing stays out longer each time.
 - Fixing the cause: CPU limits that throttle a latency-sensitive service are a problem in their own
-  right.
+right.
 
 ---
 
@@ -512,18 +516,18 @@ use passive detection only.
 
 Pulling the rules together, a backend should expose two endpoints:
 
-- **`/healthz/live`** for the orchestrator's liveness probe: returns `200` if the process can run a
-  handler at all. No dependencies, no locks, nothing that can fail while the process is fine.
-- **`/healthz/ready`** for readiness and load-balancer eligibility: returns `503` while warming up,
-  while shutting down, or when a resource *local to this pod* has failed; `200` otherwise.
+- `/healthz/live` for the orchestrator's liveness probe: returns `200` if the process can run a
+handler at all. No dependencies, no locks, nothing that can fail while the process is fine.
+- `/healthz/ready` for readiness and load-balancer eligibility: returns `503` while warming up,
+while shutting down, or when a resource *local to this pod* has failed; `200` otherwise.
 
 What `/healthz/ready` must **not** do:
 
 - **Query shared dependencies** — `docs-db`, `search-svc`, `preview-cache`. Every pod shares them,
-  so a failure removes every pod at once (`H-01`). Report their status in the response body for
-  humans, never in the status code.
+so a failure removes every pod at once (`H-01`). Report their status in the response body for
+humans, never in the status code.
 - **Fail because the pod is busy.** That converts overload into removal, and removal into more
-  overload (`H-02`). Shed excess real requests instead.
+overload (`H-02`). Shed excess real requests instead.
 - **Do expensive work.** It runs `N nodes ÷ interval` times per second (`H-06`).
 - **Take long.** Answer in milliseconds, with a hard internal timeout below the probe timeout.
 
@@ -650,7 +654,7 @@ backend docs_api
     # (receives traffic only when all others are down) is the only built-in alternative.
 ```
 
-**Envoy** — active checks with jitter, consecutive-error ejection capped at 20%, and a panic
+**Envoy** — active checks with jitter, ++consecutive-error ejection capped at 20%,++ and a panic
 threshold derived from headroom (60% assumes the 55% CPU target derived above; at 65% CPU no value
 is safe):
 
@@ -882,29 +886,38 @@ on the load balancer. Cost: new capacity takes longer to arrive.
 ## What to take away
 
 1. Liveness, readiness and load-balancer eligibility are three questions with three different
+
    actions. A liveness probe that checks a dependency restarts every pod during that dependency's
-   outage.
+    outage.
 2. Active-check detection time is threshold × interval plus a timeout, and at 350 requests per second
+
    it costs thousands of requests: 7,000 at Larkspur's tuned 20 s, 21,000 at ALB defaults.
 3. Passive detection removes a dead backend after a handful of failed requests — about 30 ms at
+
    350 requests per second for one detector — but each balancer detects separately (120 failed
-   requests across 12 HAProxy nodes), and it can neither see idle backends nor readmit. Use passive
-   for removal and active for admission.
+    requests across 12 HAProxy nodes), and it can neither see idle backends nor readmit. Use passive
+    for removal and active for admission.
 4. A health check should fail only for a problem that removing this one backend would fix. A deep
+
    check on a shared database fails every backend at once.
 5. When everything looks unhealthy, HAProxy fails closed, Envoy panics below a threshold, and the ALB
+
    fails open at zero. The right panic threshold lies between the fleet's utilisation and the
-   healthy fraction after its largest planned failure; if that window is empty, the fleet lacks
-   headroom.
+    healthy fraction after its largest planned failure; if that window is empty, the fleet lacks
+    headroom.
 6. The death spiral is removal feeding overload feeding removal. With fail-open only at zero, the
+
    last healthy pods and then the first readmitted pod receive the whole load — 120 times a pod's
-   rating for `docs-api` — so express fail-open thresholds as percentages.
+    rating for `docs-api` — so express fail-open thresholds as percentages.
 7. Cap outlier ejection below spare capacity: 10–20% for `docs-api`, never 100%.
 8. Gray failures pass every active check. Only signals from real traffic — errors, success-rate
+
    comparisons, latency — find them.
 9. Health-check load is nodes ÷ interval per backend; it is small for shallow checks and becomes real
+
    for deep checks and for meshes where every client probes every backend.
 10. The readiness endpoint is also the shutdown hook: fail it first, keep serving until every
+
     balancer has noticed, then drain.
 
 Next: [08-connections-timeouts-keepalive-and-draining.md](08-connections-timeouts-keepalive-and-draining.md),

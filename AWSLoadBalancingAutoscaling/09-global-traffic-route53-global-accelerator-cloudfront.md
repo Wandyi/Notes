@@ -10,11 +10,13 @@ labelled "failover". In practice it raises two questions that the arrow hides, a
 interview will ask both:
 
 1. **How long does the arrow take?** DNS-based failover moves traffic only as fast as the slowest
+
    cache between your health check and the client's socket. The plan usually says "90 seconds"; the
-   measured answer has a tail measured in hours.
+    measured answer has a tail measured in hours.
 2. **What is at the other end of the arrow?** Failing over sends a Region's whole load to another
+
    Region that is, at that moment, sized for its own load. If the survivor cannot absorb it in time,
-   failover converts one regional outage into two.
+    failover converts one regional outage into two.
 
 This doc derives both numbers for Riverbend, then covers the three AWS tools that move traffic
 between Regions — **Route 53** (DNS), **Global Accelerator** (anycast IP addresses), and
@@ -24,18 +26,18 @@ your failover works during the event you built it for: **control plane versus da
 Terms used throughout:
 
 - **Resolver** — the DNS server a client asks (an ISP's, a corporate one, `8.8.8.8`, or the VPC
-  resolver). It caches answers for the record's **TTL** (time to live, in seconds).
+resolver). It caches answers for the record's **TTL** (time to live, in seconds).
 - **Authoritative server** — Route 53's name servers, which hold your records and answer resolvers.
 - **Health check** (Route 53) — a probe from Route 53's checkers in several AWS Regions against an
-  endpoint, or a check derived from a CloudWatch alarm or from other health checks.
+endpoint, or a check derived from a CloudWatch alarm or from other health checks.
 - **Alias record** — a Route 53 record that points at an AWS resource (an ALB, NLB, CloudFront
-  distribution) and resolves to its current addresses. With **Evaluate Target Health**, the alias is
-  considered unhealthy when the resource reports no healthy targets.
+distribution) and resolves to its current addresses. With **Evaluate Target Health**, the alias is
+considered unhealthy when the resource reports no healthy targets.
 - **Anycast** — the same IP address announced from many locations; the internet's routing delivers
-  each packet to the nearest one.
+each packet to the nearest one.
 - **Control plane** — the APIs that change configuration (create a record, change a weight).
-  **Data plane** — the machinery that serves traffic using that configuration (answer DNS queries,
-  run health checks). AWS designs data planes to be far more available than control planes.
+**Data plane** — the machinery that serves traffic using that configuration (answer DNS queries,
+run health checks). AWS designs data planes to be far more available than control planes.
 
 ## Riverbend's global path, and the new numbers this doc needs
 
@@ -153,15 +155,15 @@ Route 53 health checks run from checkers in multiple AWS Regions. Three rules de
 means:
 
 - **Interval and threshold.** A standard check probes every **30 seconds**, a fast check every
-  **10 seconds** (at extra cost). The **failure threshold** (default **3**) is how many consecutive
-  failures flip the status, and the same number of successes flips it back.
+**10 seconds** (at extra cost). The **failure threshold** (default **3**) is how many consecutive
+failures flip the status, and the same number of successes flips it back.
 - **The 18% rule.** Route 53 considers an endpoint healthy if **more than 18%** of its checkers report
-  it healthy. A network problem between one checker Region and your endpoint does not cause a
-  failover; the endpoint must look unhealthy from almost everywhere.
+it healthy. A network problem between one checker Region and your endpoint does not cause a
+failover; the endpoint must look unhealthy from almost everywhere.
 - **Kinds of check.** An *endpoint* check makes HTTP, HTTPS, or TCP requests from the internet. A
-  *CloudWatch alarm* check is healthy when an alarm is OK — useful for signals the internet cannot
-  see. A *calculated* check combines other checks with a rule such as "healthy if at least 2 of 3
-  children are healthy".
+*CloudWatch alarm* check is healthy when an alarm is OK — useful for signals the internet cannot
+see. A *calculated* check combines other checks with a rule such as "healthy if at least 2 of 3
+children are healthy".
 
 For a record pointing at an ALB or NLB, you usually do not need an internet-facing endpoint check at
 all: an **alias record with Evaluate Target Health** inherits the load balancer's own view of its
@@ -217,13 +219,13 @@ gantt
 Reading the bars:
 
 - **Browser traffic moved in about 3 min 20 s**, close to plan, because the client doing DNS for the
-  origin is CloudFront, whose edge servers honour TTLs and open new connections freely.
+origin is CloudFront, whose edge servers honour TTLs and open new connections freely.
 - **Half the partner traffic moved in 3 min 40 s, 95% in 11 minutes.** Partner integrations resolve
-  `api.riverbend.com` themselves, and many hold connection pools that only re-resolve when a
-  connection fails.
+`api.riverbend.com` themselves, and many hold connection pools that only re-resolve when a
+connection fails.
 - **Six integrations did not move until they were restarted the next morning.** They ran on older
-  JVMs configured to cache DNS answers indefinitely, a setting that still appears in hardened Java
-  deployments.
+JVMs configured to cache DNS answers indefinitely, a setting that still appears in hardened Java
+deployments.
 
 The lesson is structural, not a tuning knob: **if fast failover matters, take DNS caching out of the
 client's hands** by putting something with a fixed address in front — CloudFront for HTTP, Global
@@ -250,16 +252,16 @@ flowchart LR
 What each control does:
 
 - **Traffic dial** (per endpoint group, 0–100%) — the share of traffic that would normally go to this
-  Region that it actually accepts; the rest goes to the next-nearest healthy group. Dialling
-  `us-east-1` to 40% during a degraded event sheds 60% of its traffic to `eu-west-1` without any DNS
-  change.
+Region that it actually accepts; the rest goes to the next-nearest healthy group. Dialling
+`us-east-1` to 40% during a degraded event sheds 60% of its traffic to `eu-west-1` without any DNS
+change.
 - **Endpoint weight** (per endpoint, 0–255) — the split between endpoints inside one group, useful
-  for blue/green load balancers.
+for blue/green load balancers.
 - **Client affinity** — `NONE` hashes the five-tuple (source and destination IP and port, protocol),
-  so a client's separate connections can land on different endpoints; `SOURCE_IP` hashes only the
-  source and destination IP, keeping one client on one endpoint.
+so a client's separate connections can land on different endpoints; `SOURCE_IP` hashes only the
+source and destination IP, keeping one client on one endpoint.
 - **Health** — for ALB and NLB endpoints, Global Accelerator uses the load balancer's own target
-  health; for EC2 and Elastic IP endpoints, it runs its own checks.
+health; for EC2 and Elastic IP endpoints, it runs its own checks.
 
 Why Riverbend is moving partners onto it: today the 1,900 seller integrations allowlist the three
 Elastic IPs of `rb-partner-nlb` (`L-01` in [doc 02](02-the-elb-family-and-how-each-is-built.md)), so
@@ -282,12 +284,12 @@ the connection fails, CloudFront retries **that same request** against the secon
 
 Two limits shape how you use it:
 
-- ⚠️ **Origin failover applies only to `GET`, `HEAD`, and `OPTIONS` requests.** A `POST` to
-  `/api/checkout` is never retried against the secondary (`G-05`). That is why Riverbend's
-  distribution sends `/api/checkout*` to a single origin whose *DNS name* fails over instead.
+- ⚠️ **Origin failover applies only to** `GET`**,** `HEAD`**, and** `OPTIONS` **requests.** A `POST` to
+`/api/checkout` is never retried against the secondary (`G-05`). That is why Riverbend's
+distribution sends `/api/checkout*` to a single origin whose *DNS name* fails over instead.
 - **The timeouts decide how long each request waits before failover.** The origin **connection
-  timeout** defaults to 10 seconds and **connection attempts** to 3. When the primary black-holes
-  (accepts no connections), every request waits:
+timeout** defaults to 10 seconds and **connection attempts** to 3. When the primary black-holes
+(accepts no connections), every request waits:
 
 ```
 Default:   3 attempts × 10 s connection timeout = 30 s per request before trying the secondary
@@ -346,12 +348,16 @@ choice somebody made for cost reasons; the failover plan has to be written knowi
 Riverbend's written failover contract, after the game day:
 
 1. Browse and search fail over; checkout depends on `orders-db` in `us-east-1` and fails over only
+
    when the database does (a separate, slower runbook with its own decision).
-2. On failover, the first runbook step is to **raise `euw1` minimums** to the failover size, not to
+2. On failover, the first runbook step is to **raise** `euw1` **minimums** to the failover size, not to
+
    move traffic.
 3. Traffic moves in steps with shedding: send what the survivor can serve, and serve the remainder a
+
    static "busy" page from CloudFront rather than letting it collapse the survivor.
 4. `eu-west-1` vCPU quotas and NodePool limits are raised in advance to the full failover size —
+
    quotas cost nothing until used.
 
 This is the regional version of `Q-01` and `Q-04` in
@@ -374,11 +380,11 @@ actions:
 
 - **Health-check-driven failover** — the health check flips the answer; no API call needed.
 - **ARC routing controls** (Amazon Application Recovery Controller) — on/off switches hosted on a
-  cluster of five regional endpoints. Each routing control is attached to a Route 53 health check, and
-  your records reference those health checks. Flipping a switch is a data-plane call that works
-  through any of the five endpoints, so it survives the loss of any single Region. A cluster has an
-  hourly cost (on the order of $1,800 a month — check current pricing), which is the price of a
-  failover lever you can trust.
+cluster of five regional endpoints. Each routing control is attached to a Route 53 health check, and
+your records reference those health checks. Flipping a switch is a data-plane call that works
+through any of the five endpoints, so it survives the loss of any single Region. A cluster has an
+hourly cost (on the order of $1,800 a month — check current pricing), which is the price of a
+failover lever you can trust.
 
 ```mermaid
 sequenceDiagram
@@ -396,7 +402,7 @@ sequenceDiagram
 ```
 
 The same question applies to everything else in the runbook. During Riverbend's incident, the
-engineers' single sign-on and the deployment pipeline were both hosted in `us-east-1`, so the people
+engineers' single sign-on and the ++deployment pipeline were both hosted in++ `us-east-1`, so the people
 who needed to act could not log in. A failover plan needs break-glass access that does not depend on
 the failing Region, tested as part of every game day.
 
@@ -409,8 +415,7 @@ aws route53-recovery-cluster update-routing-control-state \
   --endpoint-url https://host-dzk8xv.eu-west-1.example.route53-recovery-cluster.amazonaws.com/v1
 ```
 
-(The endpoint URL above is a placeholder shape; `aws route53-recovery-control-config
-describe-cluster` returns your cluster's real five endpoints. Keep them in the runbook, offline.)
+(The endpoint URL above is a placeholder shape; `aws route53-recovery-control-config describe-cluster` returns your cluster's real five endpoints. Keep them in the runbook, offline.)
 
 ## The failure catalogue
 
@@ -640,23 +645,30 @@ cannot be forgotten.
 ## What to take away
 
 1. **DNS failover changes the answer to the next query; it does not move traffic.** Traffic moves when
+
    resolver caches expire, clients re-resolve, and clients open new connections. Riverbend's planned
-   3 minutes was 11 minutes for 95% of partner traffic and a next-day restart for the tail.
+    3 minutes was 11 minutes for 95% of partner traffic and a next-day restart for the tail.
 2. **If failover speed matters, take DNS caching away from the client** — CloudFront for HTTP, Global
+
    Accelerator for anything that needs fixed addresses or non-HTTP protocols.
 3. **CloudFront origin failover covers only `GET`, `HEAD`, and `OPTIONS`, and its default timeouts make
+
    every request wait 30 seconds** before trying the secondary. Lower the connection timeout and design
-   write-path failover separately.
+    write-path failover separately.
 4. **The survivor is sized for its own traffic at that hour.** Riverbend's EU Region can serve 2,400
+
    req/s now and 7,650 at its ceiling against 18,700 of failover demand. Write the capacity contract,
-   raise quotas ahead, raise minimums first, and shed the rest deliberately.
+    raise quotas ahead, raise minimums first, and shed the rest deliberately.
 5. **Fail over with data-plane actions.** Route 53's record API lives in `us-east-1`; ARC routing
+
    controls and health-check-driven failover do not depend on any single Region. Check every runbook
-   step for the Region its API lives in.
+    step for the Region its API lives in.
 6. **When all records are unhealthy, Route 53 treats them all as healthy** — so a fault that breaks
+
    every health check silently disables failover. Prefer alias records with Evaluate Target Health for
-   load-balancer origins, and treat security-group changes on health-checked endpoints as routing
-   changes.
+    load-balancer origins, and treat security-group changes on health-checked endpoints as routing
+    changes.
 7. **Automate detection; keep full regional evacuation and failback human decisions** unless the
+
    signal is comparative (this Region bad and that Region good) — symmetric thresholds with no
-   hold-down make automatic failback oscillate.
+    hold-down make automatic failback oscillate.

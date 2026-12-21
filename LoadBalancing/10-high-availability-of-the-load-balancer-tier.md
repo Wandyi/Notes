@@ -20,7 +20,7 @@ The idea this doc develops:
 > both numbers explicitly, size the tier so the survivors can carry the load, and test it, because
 > the redundancy you have not exercised is the redundancy that fails.**
 
-This doc owns the **`R-`** scenarios, `R-01` to `R-07`. Global load balancing across sites — DNS,
+This doc owns the `R-` scenarios, `R-01` to `R-07`. Global load balancing across sites — DNS,
 anycast between data centres, failover between regions — is doc 11. On AWS, the managed load
 balancers do everything in this doc for you, invisibly; doc 13 explains what that means.
 
@@ -48,12 +48,15 @@ A large machine can do all of that, so capacity was not the immediate reason to 
 things were:
 
 1. **Every failover dropped every connection.** HAProxy terminates TCP, so the 125,000 client
+
    connections lived on the active machine. When it died, they died, and all 125,000 clients
-   reconnected to the standby within seconds — a reconnect storm ([doc 08](08-connections-timeouts-keepalive-and-draining.md)'s `C-03`) with a full TLS
-   handshake each ([doc 09](09-tls-termination-and-security-at-the-load-balancer.md)'s `T-02`).
+    reconnected to the standby within seconds — a reconnect storm ([doc 08](08-connections-timeouts-keepalive-and-draining.md)'s `C-03`) with a full TLS
+    handshake each ([doc 09](09-tls-termination-and-security-at-the-load-balancer.md)'s `T-02`).
 2. **Half the hardware did nothing.** The standby sat idle, so the tier ran at 50% utilisation at
+
    best, and the active machine's size was the ceiling for the whole data centre.
 3. **The standby was never tested by real traffic** until the moment it was needed — `R-07`, the
+
    scenario this doc ends on.
 
 This doc follows Larkspur's path: active-passive first, because it is still the right design in many
@@ -73,17 +76,17 @@ learn which machine is behind it, so moving the VIP from one machine to another 
 Two pieces of machinery make that move happen on an ordinary Ethernet network:
 
 - **VRRP** (Virtual Router Redundancy Protocol) is how the two machines agree which of them holds
-  the address. The machine holding it — the **master** — multicasts a small **advertisement** every
-  *advertisement interval* (1 second by default). The **backup** listens. If the backup hears no
-  advertisement for long enough, it concludes the master is dead and takes the address. Each machine
-  has a **priority** from 1 to 254, and the higher priority wins when both are alive. On Linux the
-  usual implementation is **keepalived**.
+the address. The machine holding it — the **master** — multicasts a small **advertisement** every
+*advertisement interval* (1 second by default). The **backup** listens. If the backup hears no
+advertisement for long enough, it concludes the master is dead and takes the address. Each machine
+has a **priority** from 1 to 254, and the higher priority wins when both are alive. On Linux the
+usual implementation is **keepalived**.
 - **ARP** (Address Resolution Protocol) is how the router in front of the pair knows which physical
-  network card owns an IP address: it asks "who has 203.0.113.10?", and the owner answers with its
-  MAC (hardware) address, which the router caches. When the backup takes over the VIP, the router's
-  cache still points at the dead master's MAC address. So the new master sends a **gratuitous ARP** —
-  an unrequested announcement, "203.0.113.10 is at *my* MAC address" — which switches and routers
-  use to update their tables immediately.
+network card owns an IP address: it asks "who has 203.0.113.10?", and the owner answers with its
+MAC (hardware) address, which the router caches. When the backup takes over the VIP, the router's
+cache still points at the dead master's MAC address. So the new master sends a **gratuitous ARP** —
+an unrequested announcement, "203.0.113.10 is at *my* MAC address" — which switches and routers
+use to update their tables immediately.
 
 ### Failover, step by step
 
@@ -131,7 +134,7 @@ Reconnects arriving at haproxy-b in the next few seconds        up to 125,000
 
 You can shorten detection. VRRP version 3 allows advertisement intervals in hundredths of a second,
 so 0.1-second advertisements give a master down interval of about `3 × 0.1 + 0.06 ≈ 0.36 s`. The
-price is false failovers: a master that stalls for half a second — a long garbage-collection pause,
+price is false failovers: a master that stalls for half a second — a ++long garbage-collection pause++,
 a CPU starved by a traffic spike, a busy network card — misses three advertisements, the backup takes
 over while the master is still alive, and you have the next scenario.
 
@@ -294,8 +297,7 @@ data centre:
 Tracked flows per data centre (doc 01)                 125,000
 On the dead node                     125,000 × 25%     = 31,250
 Collateral: moved off healthy nodes  125,000 × 50%     = 62,500
-Total flows arriving at an L4 node that has
-  never seen them                                      = 93,750
+Total flows arriving at an L4 node that has never seen them = 93,750
 ```
 
 ### Resilient hashing moves only the dead node's flows
@@ -492,10 +494,10 @@ layer-4 node changes — rarely — and the layer-4 tier's consistent hashing ke
 their HAProxy node when the *HAProxy* set changes. Division of labour:
 
 - **Layer 4** is cheap per packet and sees only inbound traffic (with direct server return, doc 03):
-  6 MB/s per node in doc 01. It provides a stable set of next hops and consistent placement.
+6 MB/s per node in doc 01. It provides a stable set of next hops and consistent placement.
 - **Layer 7** does the expensive work — TLS, HTTP parsing, routing, retries — and is the tier you
-  scale horizontally. Adding the thirteenth HAProxy node is a change to the layer-4 tier's hash
-  list, not to the routers.
+scale horizontally. Adding the thirteenth HAProxy node is a change to the layer-4 tier's hash
+list, not to the routers.
 
 Two more practical reasons: routers support a limited number of ECMP next hops per route (the limit
 is model-dependent), and every node that announces a route is a BGP session the network team has to
@@ -597,15 +599,19 @@ other. You find out at the worst possible moment unless you find out on purpose.
 What Larkspur tests, on a schedule, in each data centre, during business hours with people watching:
 
 1. **Kill an HAProxy node hard** (power off, not a clean stop) at moderate traffic. Measure: time until
+
    the layer-4 tier stops sending it new flows, connections reset, error rate at the edge.
 2. **Kill a layer-4 node hard.** Measure: BFD detection time as seen by the routers, flows remapped,
+
    connections reset (this is how resilient hashing and connection-table sharing are verified — the
-   reset count should be near zero for flows that did not live on HAProxy nodes affected by recent
-   changes).
+    reset count should be near zero for flows that did not live on HAProxy nodes affected by recent
+    changes).
 3. **Break a layer-4 node's data plane while leaving BGP up** — unload the forwarding program, or down
+
    the internal interface. Measure: time until health-gated announcement withdraws the route.
 4. **Fail over the admin keepalived pair** both ways, and check that the router's ARP entry moved.
 5. **Drain a data centre** through the global load balancer at a quiet hour, and watch the surviving
+
    site's per-node load against the sizing table.
 
 And between tests, keep drift from accumulating: every node in a tier is built from the same
@@ -798,30 +804,40 @@ never editing one node by hand.
 ## What to take away
 
 1. **The load balancer must itself be load-balanced,** and the mechanism you choose — a floating
+
    address, ECMP with BGP, anycast — decides how long a dead node keeps receiving traffic and how many
-   connections die when the node set changes.
+    connections die when the node set changes.
 2. **An active-passive pair fails over in about 3.6 seconds with default VRRP timers** (three
+
    one-second advertisements plus skew) and drops every connection the active machine held. Faster
-   timers trade detection time for false failovers.
+    timers trade detection time for false failovers.
 3. **Split brain and ignored gratuitous ARP are the pair's two characteristic failures.** Advertise
+
    over a path independent of client traffic, monitor for two masters, and do not depend on routers
-   honouring ARP announcements — use a virtual MAC or a routing protocol.
+    honouring ARP announcements — use a virtual MAC or a routing protocol.
 4. **Active-active with ECMP uses every node and makes capacity additive,** but plain ECMP's
+
    `hash mod N` moves 75% of flows when four next hops become three; resilient hashing moves only the
-   dead node's 25%.
+    dead node's 25%.
 5. **Consistent hashing in the layer-4 tier makes moved flows survive,** because every layer-4 node
+
    picks the same layer-7 node for the same flow; connection-table sharing covers the flows placed
-   before the layer-7 set last changed.
+    before the layer-7 set last changed.
 6. **Detection time multiplied by traffic share is the cost of a dead node.** A 90-second BGP hold time
+
    loses 675,000 requests at Larkspur's peak; BFD at 300 ms × 3 loses about 6,750.
 7. **A healthy BGP session does not mean a working data plane.** Announce the VIP only while a check
+
    through the real forwarding path passes, and guard against a shared failure withdrawing every node.
 8. **Two tiers exist because layer-7 nodes terminate TCP.** The layer-4 tier gives the routers a stable
+
    set of next hops and keeps flows on their layer-7 node as the layer-7 tier scales.
 9. **Size for N−1 including the nodes out for maintenance, and check that a dead node's load spreads
+
    evenly.** Larkspur's HAProxy tier survives two losses within a site, and is sized for 60% of what a
-   full site failover would ask of it.
+    full site failover would ask of it.
 10. **Redundancy that is never exercised fails when needed.** Kill nodes on purpose, on a schedule, and
+
     keep every node built from the same pipeline so standbys cannot drift.
 
 Next: [11-global-load-balancing-dns-anycast-and-gslb.md](11-global-load-balancing-dns-anycast-and-gslb.md),

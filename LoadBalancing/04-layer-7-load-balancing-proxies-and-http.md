@@ -12,7 +12,7 @@ This doc explains what "terminating" a connection means and what follows from it
 parses and routes HTTP; why HTTP/1.1 and HTTP/2 balance so differently and why a layer-4 balancer
 cannot spread a gRPC client's requests; the headers a proxy adds and how to trust them; buffering
 and slow clients; request smuggling; retries; header limits; HTTP/2 toward backends; and what all
-of this costs. It uses the twelve HAProxy nodes in each of Larkspur's data centres from
+of this costs. It uses the ++twelve HAProxy nodes++ in each of Larkspur's data centres from
 [doc 01](01-the-running-systems-and-their-numbers.md) — 2,500 requests per second and 10,400
 connections each — and Larkspur's largest integration customer, Halvorsen.
 
@@ -22,7 +22,7 @@ The central idea, stated in the README as one of the primer's theses:
 > and the two sides must be configured to agree — the proxy's power and nearly all of its failure
 > modes come from that one fact.**
 
-The scenarios this doc owns are prefixed **`P-`** (layer-7 **p**roxying).
+The scenarios this doc owns are prefixed `P-` (layer-7 **p**roxying).
 
 ---
 
@@ -60,15 +60,17 @@ sequenceDiagram
 Notice three things in the diagram, because each becomes a section of this doc:
 
 1. **The two sides speak different protocols.** The client spoke HTTP/2 over TLS; the backend
+
    connection is plain HTTP/1.1. The proxy translates. Translation is where request smuggling
-   (`P-02`) lives.
+     (`P-02`) lives.
 2. **The two sides have different lifetimes.** The client connection lives about 48 seconds (doc
-   01) and carries many requests; the backend connection, under Larkspur's old `option httpclose`,
-   lives for one request. Pooling, port exhaustion (doc 02 `W-01`) and idle-timeout mismatches
-   (doc 08 `C-01`) all come from the two lifetimes being managed separately.
+   1) and carries many requests; the backend connection, under Larkspur's old `option httpclose`,
+     lives for one request. Pooling, port exhaustion (doc 02 `W-01`) and idle-timeout mismatches
+     (doc 08 `C-01`) all come from the two lifetimes being managed separately.
 3. **The proxy has seen the whole request before the backend sees any of it.** That is what lets it
+
    route on content, rewrite headers and retry — and what makes it responsible for buffering
-   (`P-04`) and for deciding whether a retry is safe (`P-06`).
+     (`P-04`) and for deciding whether a retry is safe (`P-06`).
 
 **When not to use layer 7.** If the protocol is not HTTP (Larkspur Sync's custom framed protocol),
 if you need the client's own TLS session to reach the backend end to end, or if all you need is to
@@ -83,7 +85,7 @@ reason (doc 15).
 Once the proxy has the request, it can match on anything in it. The common keys:
 
 - **Host** — the `Host` header in HTTP/1.1, the `:authority` pseudo-header in HTTP/2. One proxy can
-  serve many hostnames, each with its own routing.
+serve many hostnames, each with its own routing.
 - **Path** — exact match, prefix match, or regular expression.
 - **Method**, **headers**, **cookies**, **query parameters**, and the client's source address.
 
@@ -269,19 +271,19 @@ A proxy opens its own connection to the backend, so the backend sees the proxy's
 peer — the same loss of client identity that full NAT causes at layer 4 (doc 03 `F-01`). At layer 7
 the fix is to write the lost facts into the request as headers:
 
-- **`X-Forwarded-For`** (XFF) — the client's IP address. Each proxy that forwards the request
-  *appends* the address it received the connection from, giving a comma-separated list:
-  `X-Forwarded-For: 198.51.100.7, 10.20.1.17`.
-- **`X-Forwarded-Proto`** — the scheme the client used (`https`), so a backend generating redirects
-  or cookies with the `Secure` flag knows the client was on TLS even though the backend connection
-  is plain HTTP.
-- **`X-Forwarded-Host`** / **`X-Forwarded-Port`** — the original host and port.
-- **`Forwarded`** — the standardised replacement (RFC 7239) that carries all of these in one header:
-  `Forwarded: for=198.51.100.7;proto=https;host=api.larkspur.example`. It is cleaner but less
-  widely parsed; most stacks still read the `X-` headers.
+- `X-Forwarded-For` (XFF) — the client's IP address. Each proxy that forwards the request
+*appends* the address it received the connection from, giving a comma-separated list:
+`X-Forwarded-For: 198.51.100.7, 10.20.1.17`.
+- `X-Forwarded-Proto` — the scheme the client used (`https`), so a backend generating redirects
+or cookies with the `Secure` flag knows the client was on TLS even though the backend connection
+is plain HTTP.
+- `X-Forwarded-Host` / `X-Forwarded-Port` — the original host and port.
+- `Forwarded` — the standardised replacement (RFC 7239) that carries all of these in one header:
+`Forwarded: for=198.51.100.7;proto=https;host=api.larkspur.example`. It is cleaner but less
+widely parsed; most stacks still read the `X-` headers.
 - **A request ID** — a unique identifier (often `X-Request-ID`) generated at the first proxy and
-  passed to every service the request touches, so that logs across the system can be joined. If a
-  trusted upstream already set one, keep it; otherwise generate one.
+passed to every service the request touches, so that logs across the system can be joined. If a
+trusted upstream already set one, keep it; otherwise generate one.
 
 ### Trusting X-Forwarded-For correctly
 
@@ -396,9 +398,9 @@ Doc 09 (`T-08`) covers absorbing that at the edge.
 On a keep-alive HTTP/1.1 connection, requests follow one another with no separator. The receiver
 knows where one request's body ends and the next request begins from one of two headers:
 
-- **`Content-Length: 44`** — the body is exactly 44 bytes.
-- **`Transfer-Encoding: chunked`** — the body is a series of chunks, each prefixed with its length,
-  ending with a zero-length chunk (`0` followed by a blank line).
+- `Content-Length: 44` — the body is exactly 44 bytes.
+- `Transfer-Encoding: chunked` — the body is a series of chunks, each prefixed with its length,
+ending with a zero-length chunk (`0` followed by a blank line).
 
 A request that carries **both** is ambiguous. The standard says `Transfer-Encoding` wins and that
 such a request should be treated as an error or normalised — but not every implementation has
@@ -455,15 +457,15 @@ one cause: **two parsers on the same byte stream disagree about where a request 
 ### The defences
 
 - **Reject ambiguity at the edge.** Current HAProxy, Envoy and NGINX versions normalise or reject
-  requests with both headers, duplicate `Content-Length` values, or malformed chunking. Keep them
-  current; most smuggling CVEs have been parser fixes.
+requests with both headers, duplicate `Content-Length` values, or malformed chunking. Keep them
+current; most smuggling CVEs have been parser fixes.
 - **Use one parser's interpretation end to end.** A proxy that fully parses, re-serialises and
-  forwards a normalised request (rather than forwarding the client's bytes verbatim) leaves nothing
-  for the backend to disagree about.
+forwards a normalised request (rather than forwarding the client's bytes verbatim) leaves nothing
+for the backend to disagree about.
 - **Speak HTTP/2 to backends**, where frame lengths are explicit — but validate any
-  `content-length` against the frames when downgrading.
+`content-length` against the frames when downgrading.
 - **When in doubt, close.** Closing the backend connection after any request the proxy found
-  suspicious denies the attacker the shared connection the attack needs.
+suspicious denies the attacker the shared connection the attack needs.
 
 ---
 
@@ -476,17 +478,17 @@ performs actions twice.
 The question is always the same: **could the first backend have acted on the request?**
 
 - **The connection failed before the request was sent** (connection refused, connect timeout).
-  Nothing was sent, so nothing happened. Always safe to retry.
+Nothing was sent, so nothing happened. Always safe to retry.
 - **The backend refused the request explicitly** without processing it (an HTTP/2 `REFUSED_STREAM`,
-  or a `503` the proxy itself generated because no backend was available). Safe.
+or a `503` the proxy itself generated because no backend was available). Safe.
 - **The request was sent and no response arrived** (the connection reset mid-response, the response
-  timeout expired). The backend may have done the work. Safe only if the request is **idempotent**
-  — repeating it has the same effect as doing it once. `GET`, `HEAD`, `PUT` and `DELETE` are
-  defined as idempotent; `POST` is not.
+timeout expired). The backend may have done the work. Safe only if the request is **idempotent**
+— repeating it has the same effect as doing it once. `GET`, `HEAD`, `PUT` and `DELETE` are
+defined as idempotent; `POST` is not.
 
 Larkspur learned this with `POST /v1/workflows/{id}/send`, which emails signature requests to every
 signer. It runs at about 150 requests per second at peak (introduced here). During a slow database
-minute, about 2% of those calls exceeded HAProxy's response timeout, and HAProxy had been configured
+minute, about ++2% of those calls exceeded HAProxy's response timeout++, and HAProxy had been configured
 to retry on `response-timeout`:
 
 ```
@@ -566,7 +568,7 @@ and no head-of-line blocking at the HTTP level. gRPC backends require it.
 
 ### What the stream limit does
 
-Each HTTP/2 endpoint advertises **`SETTINGS_MAX_CONCURRENT_STREAMS`**: the most streams the peer may
+Each HTTP/2 endpoint advertises `SETTINGS_MAX_CONCURRENT_STREAMS`: the most streams the peer may
 have open on this connection at once. A proxy that has reached the limit on a connection must
 either open another connection or **queue** the request inside itself until a stream finishes.
 
@@ -576,11 +578,13 @@ team set each instance's `SETTINGS_MAX_CONCURRENT_STREAMS` to 16, one per render
 as backpressure. Two outcomes are possible, depending on how the proxy treats the limit:
 
 1. **The proxy opens another connection.** Envoy, when a connection is at its stream limit, opens a
+
    new connection to the same host, up to its connection limits (check your version's connection-pool
-   behaviour). The per-connection cap is then not a
-   per-instance cap at all: an instance can receive 32 or 48 concurrent renders on two or three
-   connections, and the backpressure the render team designed does nothing.
+     behaviour). The per-connection cap is then not a
+     per-instance cap at all: an instance can receive 32 or 48 concurrent renders on two or three
+     connections, and the backpressure the render team designed does nothing.
 2. **The proxy is limited to one connection per host.** Then the cap holds — and the excess waits
+
    in the proxy's pending queue, where `render-svc`'s own metrics cannot see it.
 
 Larkspur configured the second, deliberately, so the cap would hold:
@@ -662,15 +666,17 @@ Ratio:                       108 µs ÷ 1.3 µs                        ≈ 80×
 Two conclusions, which pull in different directions:
 
 1. **Per request, layer 7 costs about eighty times what layer 4 does,** and the largest single item
+
    is TLS handshakes — which doc 09 shows can be cut by a factor of about twenty with ECDSA
-   certificates. This is why the layer-4 tier goes in front: four cheap L4 nodes can front any
-   number of L7 nodes, and L7 capacity can be added without clients noticing.
+     certificates. This is why the layer-4 tier goes in front: four cheap L4 nodes can front any
+     number of L7 nodes, and L7 capacity can be added without clients noticing.
 2. **In absolute terms, both are cheap at Larkspur's scale.** A quarter of a core per HAProxy node
+
    is not what sized the tier at twelve nodes per site. Failure domains, headroom for a whole-site
-   failover (each node would carry 5,000 requests per second and 20,800 connections if one data
-   centre took all traffic), reconnect bursts after a node or site failure, and attack absorption
-   did. Features you add — compression, Lua scripts, large regex rule sets, WAF inspection — can
-   multiply the per-request figure several times over, which is where L7 CPU budgets actually go.
+     failover (each node would carry 5,000 requests per second and 20,800 connections if one data
+     centre took all traffic), reconnect bursts after a node or site failure, and attack absorption
+     did. Features you add — compression, Lua scripts, large regex rule sets, WAF inspection — can
+     multiply the per-request figure several times over, which is where L7 CPU budgets actually go.
 
 ---
 
@@ -855,33 +861,44 @@ change; on ALB, leave gaps between rule priorities and review them (doc 14).
 ## What to take away
 
 1. **A proxy is two connections.** The client side and the backend side have separate protocols,
+
    lifetimes, timeouts, pools and errors, and nearly every layer-7 failure is the two sides
-   disagreeing.
+     disagreeing.
 2. **Layer 7 balances requests; layer 4 balances connections.** For HTTP/1.1 these are nearly the
+
    same; for HTTP/2 and gRPC they are completely different, because one connection can carry
-   thousands of requests per second.
+     thousands of requests per second.
 3. **Six gRPC connections at 1,000 requests per second each, behind a layer-4 balancer, overload six
+
    `docs-api` pods to almost twice their ceiling** while 114 pods idle — and adding pods does nothing.
-   Through a layer-7 proxy, the same load adds 50 requests per second to every pod.
+     Through a layer-7 proxy, the same load adds 50 requests per second to every pod.
 4. **Layer 7 behind layer 4 still balances the proxies by connection.** Expect one HAProxy node to
+
    carry twice its neighbours' load from a few large clients, and give connections a maximum age.
 5. **Only forwarding headers added by your own proxies are trustworthy.** Strip incoming
+
    `X-Forwarded-For` at the edge, or read it from the right, skipping one entry per trusted hop.
 6. **Set a timeout for receiving request headers.** Without it, slow clients hold connection slots
+
    indefinitely; with it, a slowloris becomes a connection-rate problem you can see and limit.
 7. **Request smuggling comes from two parsers disagreeing about where a request ends.** Keep proxies
+
    current, reject requests with both `Content-Length` and `Transfer-Encoding`, and normalise at the
-   edge.
+     edge.
 8. **Retry only what cannot have reached a backend,** unless the request is idempotent or carries an
+
    idempotency key. A response-timeout retry of a `POST` performs the action twice.
 9. **Make the edge proxy's header-size limit the smallest in the chain,** so oversized requests fail
+
    once, clearly, at the edge.
 10. **An HTTP/2 stream limit to backends either caps concurrency and queues invisibly in the proxy,
+
     or caps nothing because the proxy opens more connections.** Know which one you configured, and
-    watch the proxy's pending queue.
+        watch the proxy's pending queue.
 11. **Layer 7 costs about eighty times layer 4 per request — about 108 µs against 1.3 µs — and the
+
     biggest item is TLS handshakes.** At Larkspur's scale both are cheap; the tier is sized for
-    failure and attack, not steady-state CPU.
+        failure and attack, not steady-state CPU.
 
 Next: [05-balancing-algorithms.md](05-balancing-algorithms.md), which takes the decision this doc
 kept saying "the proxy picks a backend" about, and shows how round robin, least connections, least

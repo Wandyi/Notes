@@ -9,7 +9,7 @@
 graph, a node, a reducer, `Command`, `Send`, a checkpointer, and `interrupt()` are. Read them to look
 something up, not to learn it.
 
-👉 **Start with [`primer/`](primer/README.md)** — a ground-up introduction that assumes only Python
+👉 **Start with** `[primer/](primer/README.md)` — a ground-up introduction that assumes only Python
 and one prior LLM API call, and defines every term the first time it appears. About 4,000 lines
 across eight files, in reading order.
 
@@ -29,66 +29,94 @@ Every file follows the same skeleton so it is skimmable and reviewable:
 5. **Anti-patterns** — the things that look fine in a demo and break at 500 rps.
 6. **Design-review questions** — what to ask (or be asked) in an architecture review.
 
+
+
 ## Reading order
+
+
 
 ### Track 1 — Foundations (you cannot skip these)
 
-| # | File | What it unlocks |
-|---|------|-----------------|
-| 01 | [Ecosystem & mental model](01-ecosystem-and-mental-model.md) | LangChain vs LangGraph vs Deep Agents vs LangSmith; which layer to build on |
-| 02 | [Graph API core](02-graph-api-core.md) | `StateGraph`, nodes, edges, compile, schema boundaries |
-| 03 | [State, channels & reducers](03-state-channels-and-reducers.md) | The data model — the single biggest determinant of scalability |
-| 04 | [Pregel runtime & execution model](04-pregel-runtime-and-execution-model.md) | Super-steps, BSP, parallelism, determinism, recursion limits |
-| 05 | [Control flow: Command, Send, routing](05-control-flow-command-send-routing.md) | Map-reduce, dynamic edges, handoffs, deferred nodes |
-| 06 | [Functional API](06-functional-api.md) | `@entrypoint` / `@task` — when imperative beats a graph |
+
+| #   | File                                                                            | What it unlocks                                                             |
+| --- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| 01  | [Ecosystem & mental model](01-ecosystem-and-mental-model.md)                    | LangChain vs LangGraph vs Deep Agents vs LangSmith; which layer to build on |
+| 02  | [Graph API core](02-graph-api-core.md)                                          | `StateGraph`, nodes, edges, compile, schema boundaries                      |
+| 03  | [State, channels & reducers](03-state-channels-and-reducers.md)                 | The data model — the single biggest determinant of scalability              |
+| 04  | [Pregel runtime & execution model](04-pregel-runtime-and-execution-model.md)    | Super-steps, BSP, parallelism, determinism, recursion limits                |
+| 05  | [Control flow: Command, Send, routing](05-control-flow-command-send-routing.md) | Map-reduce, dynamic edges, handoffs, deferred nodes                         |
+| 06  | [Functional API](06-functional-api.md)                                          | `@entrypoint` / `@task` — when imperative beats a graph                     |
+
+
+
 
 ### Track 2 — State, memory and context
 
-| # | File | What it unlocks |
-|---|------|-----------------|
-| 07 | [Persistence & checkpointers](07-persistence-and-checkpointers.md) | Threads, checkpoints, durability modes, serialization, encryption |
-| 08 | [Stores & long-term memory](08-stores-and-long-term-memory.md) | Cross-thread memory, namespaces, semantic search, TTLs |
-| 09 | [Context engineering](09-context-engineering.md) | The discipline that decides whether your agent works at all |
-| 10 | [Agents & middleware](10-agents-and-middleware.md) | `create_agent`, the hook system, composition rules |
-| 11 | [Tools & tool execution](11-tools-and-tool-execution.md) | Tool contracts, injection, errors, dynamic selection, MCP |
+
+| #   | File                                                               | What it unlocks                                                   |
+| --- | ------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| 07  | [Persistence & checkpointers](07-persistence-and-checkpointers.md) | Threads, checkpoints, durability modes, serialization, encryption |
+| 08  | [Stores & long-term memory](08-stores-and-long-term-memory.md)     | Cross-thread memory, namespaces, semantic search, TTLs            |
+| 09  | [Context engineering](09-context-engineering.md)                   | The discipline that decides whether your agent works at all       |
+| 10  | [Agents & middleware](10-agents-and-middleware.md)                 | `create_agent`, the hook system, composition rules                |
+| 11  | [Tools & tool execution](11-tools-and-tool-execution.md)           | Tool contracts, injection, errors, dynamic selection, MCP         |
+
+
+
 
 ### Track 3 — Topology
 
-| # | File | What it unlocks |
-|---|------|-----------------|
-| 12 | [Multi-agent architecture](12-multi-agent-architecture.md) | Subagents, handoffs, router, skills — and their cost curves |
-| 13 | [Subgraphs & composition](13-subgraphs-and-composition.md) | Team boundaries, checkpointer scoping, namespace hygiene |
-| 24 | [Deep Agents](24-deep-agents.md) | The batteries-included harness: filesystem, planning, skills, sandboxes |
-| 25 | [RAG & knowledge architecture](25-rag-and-knowledge.md) | Agentic retrieval, knowledge bases, evaluation of retrieval |
+
+| #   | File                                                       | What it unlocks                                                         |
+| --- | ---------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 12  | [Multi-agent architecture](12-multi-agent-architecture.md) | Subagents, handoffs, router, skills — and their cost curves             |
+| 13  | [Subgraphs & composition](13-subgraphs-and-composition.md) | Team boundaries, checkpointer scoping, namespace hygiene                |
+| 24  | [Deep Agents](24-deep-agents.md)                           | The batteries-included harness: filesystem, planning, skills, sandboxes |
+| 25  | [RAG & knowledge architecture](25-rag-and-knowledge.md)    | Agentic retrieval, knowledge bases, evaluation of retrieval             |
+
+
+
 
 ### Track 4 — Runtime behaviour under real users
 
-| # | File | What it unlocks |
-|---|------|-----------------|
-| 14 | [Streaming](14-streaming.md) | Stream modes, v2 protocol, token streaming, reconnect |
-| 15 | [Human-in-the-loop & interrupts](15-human-in-the-loop-and-interrupts.md) | `interrupt()`, resume semantics, the idempotency rules |
-| 16 | [Time travel & debugging](16-time-travel-and-debugging.md) | Replay, fork, `as_node`, production forensics |
-| 17 | [Durability, fault tolerance & idempotency](17-durability-fault-tolerance-idempotency.md) | Retries, timeouts, error handlers, drain, saga/compensation |
+
+| #   | File                                                                                      | What it unlocks                                             |
+| --- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| 14  | [Streaming](14-streaming.md)                                                              | Stream modes, v2 protocol, token streaming, reconnect       |
+| 15  | [Human-in-the-loop & interrupts](15-human-in-the-loop-and-interrupts.md)                  | `interrupt()`, resume semantics, the idempotency rules      |
+| 16  | [Time travel & debugging](16-time-travel-and-debugging.md)                                | Replay, fork, `as_node`, production forensics               |
+| 17  | [Durability, fault tolerance & idempotency](17-durability-fault-tolerance-idempotency.md) | Retries, timeouts, error handlers, drain, saga/compensation |
+
+
+
 
 ### Track 5 — Platform, scale and operations
 
-| # | File | What it unlocks |
-|---|------|-----------------|
-| 18 | [Deployment & Agent Server architecture](18-deployment-and-agent-server.md) | `langgraph.json`, API servers, queue workers, assistants, crons |
-| 19 | [Scaling & performance](19-scaling-and-performance.md) | Throughput math, `N_JOBS_PER_WORKER`, DB sizing, autoscaling |
-| 20 | [Observability & evaluation](20-observability-and-evaluation.md) | Tracing, metadata, cost tracking, offline + online evals |
-| 21 | [Testing strategy](21-testing-strategy.md) | Unit, integration, trajectory, regression, CI gates |
-| 22 | [Security, guardrails & multi-tenancy](22-security-guardrails-multitenancy.md) | AuthN/Z, tenant isolation, PII, prompt injection, sandboxing |
-| 23 | [Cost & token economics](23-cost-and-token-economics.md) | Prompt caching, routing, compaction, node caching |
-| 26 | [Migration & versioning](26-migration-and-versioning.md) | Live-thread schema evolution, assistant versions, v1 migration |
+
+| #   | File                                                                           | What it unlocks                                                 |
+| --- | ------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| 18  | [Deployment & Agent Server architecture](18-deployment-and-agent-server.md)    | `langgraph.json`, API servers, queue workers, assistants, crons |
+| 19  | [Scaling & performance](19-scaling-and-performance.md)                         | Throughput math, `N_JOBS_PER_WORKER`, DB sizing, autoscaling    |
+| 20  | [Observability & evaluation](20-observability-and-evaluation.md)               | Tracing, metadata, cost tracking, offline + online evals        |
+| 21  | [Testing strategy](21-testing-strategy.md)                                     | Unit, integration, trajectory, regression, CI gates             |
+| 22  | [Security, guardrails & multi-tenancy](22-security-guardrails-multitenancy.md) | AuthN/Z, tenant isolation, PII, prompt injection, sandboxing    |
+| 23  | [Cost & token economics](23-cost-and-token-economics.md)                       | Prompt caching, routing, compaction, node caching               |
+| 26  | [Migration & versioning](26-migration-and-versioning.md)                       | Live-thread schema evolution, assistant versions, v1 migration  |
+
+
+
 
 ### Track 6 — Putting it together
 
-| # | File | What it unlocks |
-|---|------|-----------------|
-| 27 | [Reference architectures](27-reference-architectures.md) | Five end-to-end blueprints with sizing and failure analysis |
-| 28 | [Staff design-review checklist](28-staff-design-review-checklist.md) | The single page to bring to an architecture review |
-| 29 | [Glossary & API quick reference](29-glossary-and-api-reference.md) | Every primitive, one line each |
+
+| #   | File                                                                 | What it unlocks                                             |
+| --- | -------------------------------------------------------------------- | ----------------------------------------------------------- |
+| 27  | [Reference architectures](27-reference-architectures.md)             | Five end-to-end blueprints with sizing and failure analysis |
+| 28  | [Staff design-review checklist](28-staff-design-review-checklist.md) | The single page to bring to an architecture review          |
+| 29  | [Glossary & API quick reference](29-glossary-and-api-reference.md)   | Every primitive, one line each                              |
+
+
+
 
 ## The 60-second mental model
 
@@ -118,15 +146,17 @@ shipping `create_agent` when the domain demands deterministic, auditable, resuma
 4. **Independent scaling of request path and run path.** See [18](18-deployment-and-agent-server.md) and [19](19-scaling-and-performance.md).
 5. **Observability with a feedback loop.** Traces → datasets → evals → regression gates. See [20](20-observability-and-evaluation.md) and [21](21-testing-strategy.md).
 
+
+
 ## Version notes
 
 - LangGraph **1.2+** introduced per-node `timeout`, node-level `error_handler`, `set_node_defaults`,
-  `DeltaChannel` (beta) and graceful drain. Several patterns here depend on that.
+`DeltaChannel` (beta) and graceful drain. Several patterns here depend on that.
 - Streaming **v2** (`version="v2"`) is the unified `StreamPart` format; v1 output shapes differ.
 - Default `recursion_limit` is **1000** as of 1.0.6.
 - `create_agent` (LangChain v1) replaces the older `create_react_agent` prebuilt; the
-  `langgraph-supervisor` / `langgraph-swarm` packages are superseded by the middleware +
-  multi-agent patterns in [12](12-multi-agent-architecture.md).
+`langgraph-supervisor` / `langgraph-swarm` packages are superseded by the middleware +
+multi-agent patterns in [12](12-multi-agent-architecture.md).
 
-Always re-verify API details against <https://docs.langchain.com/llms.txt> before shipping —
+Always re-verify API details against [https://docs.langchain.com/llms.txt](https://docs.langchain.com/llms.txt) before shipping —
 the OSS surface moves fast.

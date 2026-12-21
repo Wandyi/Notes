@@ -387,8 +387,7 @@ flowchart TB
 
 
 
-Here is what happens. At the end of super-step 1, 113 branches have written findings and are done.
-One of `write_report`'s incoming edges has fired, so it becomes runnable, so it runs — reading
+Here is what happens. At the end of super-step 1, 113 branches have wrtten findings and are done. One of `write_report`'s incoming edges has fired, so it becomes runnable, so it runs — reading
 `state["findings"]`, getting **113** entries, and writing a report. The 7 `deep_review` branches are
 still going; they finish in super-step 2 and append their findings. Too late.
 
